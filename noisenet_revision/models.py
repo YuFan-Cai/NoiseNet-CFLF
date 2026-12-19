@@ -1,4 +1,4 @@
-"""The manuscript dual-output network and explicit same-objective controls."""
+"""NoiseNet and direct waveform–receiver optimization."""
 import math
 import torch
 from torch import nn
@@ -30,7 +30,7 @@ class NoiseNet(nn.Module):
             self.trunk = nn.Sequential(Block(length, length), Block(length, 2 * length),
                                        Block(2 * length, 2 * length))
         else:
-            # An architecture control, not a claimed reproduction of a published baseline.
+            # Compact network for the architecture ablation.
             self.trunk = nn.Sequential(Block(length, compact_width),
                                        Block(compact_width, compact_width),
                                        nn.Linear(compact_width, 2 * length))
@@ -57,8 +57,7 @@ class DirectPairs(nn.Module):
         if initialization == "gaussian":
             if prior != "none":
                 raise ValueError("Gaussian initialization requires prior=none")
-            # A fixed, saved waveform reference, distinct from receiver noise
-            # and the legacy constant-modulus random-phase initialization.
+            # Each seed fixes one transmit waveform independently of receiver noise.
             initial = torch.stack([torch.as_tensor(gaussian(length, seed + i),
                                                    dtype=torch.complex64)
                                    for i in range(count)])
@@ -83,8 +82,7 @@ def make_model(config):
     if config.architecture == "direct":
         model = DirectPairs(config.length, config.direct_bank_size, config.prior, config.seed,
                             config.direct_initialization)
-        # Fix the initialized raw waveform; the shared final constraint operator
-        # still projects/normalizes it in training, validation and export.
+        # Frozen transmit waveforms still pass through the spectral projection.
         if config.freeze_transmit:
             model.tx.requires_grad_(False)
         return model

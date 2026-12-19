@@ -3,6 +3,10 @@ import importlib.util
 from pathlib import Path
 import numpy as np
 import pytest
+from scipy.integrate import quad
+from scipy.stats import ncx2
+
+from noisenet_revision.noise_expectation import center_error
 from noisenet_revision import refined_metrics as fine
 
 path = Path(__file__).resolve().parents[1] / "scripts/evaluate_pairs.py"
@@ -27,6 +31,21 @@ def test_fine_delay_replays_exact_linear_correlation():
     score = (abs(result)**2).sum()-abs(result[0])**2+abs(abs(result[0])**2-1)
     terms = fine.focus_terms(x, g, q=32)
     assert score == pytest.approx(terms["noise_free_focusing_error_raw_sum"], rel=2e-13)
+
+
+def test_center_error_matches_integrated_power_distribution():
+    # For Y = |mu + z|^2, E|Y-1| = E[Y]-1 + 2 * integral_0^1 F_Y(t) dt.
+    power = np.array([0.0, 1e-12, 0.4, 1.0, 1.3])
+    np.testing.assert_array_equal(center_error(0.0, power), np.abs(power - 1))
+    for variance in (0.02, 0.5):
+        expected = []
+        for b in power:
+            def cdf(t):
+                return ncx2.cdf(2 * t / variance, df=2, nc=2 * b / variance)
+
+            integral, _ = quad(cdf, 0, 1, epsabs=1e-13, epsrel=1e-13)
+            expected.append(variance + b - 1 + 2 * integral)
+        np.testing.assert_allclose(center_error(variance, power), expected, atol=1e-12, rtol=1e-12)
 
 
 def test_noise_split_matches_explicit_31level_aggregation():

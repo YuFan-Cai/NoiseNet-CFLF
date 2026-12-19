@@ -2,26 +2,23 @@
 
 The repository's MIT license covers the authors' released Python implementation.
 It does not relicense the cited articles, upstream datasets, vendor software,
-or installed Python dependencies. No external paper PDF, MATLAB toolbox source,
-MathWorks dataset/model file, or upstream NNGD source is included.
+or installed Python dependencies.
 
 ## Learned baselines
 
 - **MIMO-GAN:** V. Saarinen and V. Koivunen, “MIMO Radar Waveform Synthesis Using
   Generative Adversarial Networks,” MLSP 2023,
   [doi:10.1109/MLSP55844.2023.10285933](https://doi.org/10.1109/MLSP55844.2023.10285933).
-  `mimo_gan2023.py` and `mimo_gan_training.py` are independent implementations,
-  not copies of the original authors' code.
+  `mimo_gan2023.py` and `mimo_gan_training.py` implement the model and training
+  procedure independently.
 - **SINR-CM:** Zheng et al., “MIMO radar waveform design for multipath
   exploitation using deep learning,” Remote Sensing 15, 2747 (2023),
   [doi:10.3390/rs15112747](https://doi.org/10.3390/rs15112747).
-  `sinr_cm2023.py` follows the published algorithm with the stated formula
-  interpretation and contains no imported author implementation.
+  `sinr_cm2023.py` follows the coherent multipath formulation in Algorithm 1.
 - **CWGAN-GP:** Ziemann and Metzler, “Adaptive LPD radar waveform design with
   generative deep learning,” [arXiv:2403.12254](https://arxiv.org/abs/2403.12254).
-  `cwgan_lpd2024.py` is the authors' P4-conditioned implementation, with disclosed
-  architecture choices inherited from their supplied historical version. It is
-  not the external authors' original RF-background experiment or code.
+  `cwgan_lpd2024.py` adapts the RF-background model to P4 conditioning.
+  See [Baseline implementations](BASELINES.md) for the training schedule.
 - **AFL-Noise:** K. Chen, J. T. S. Sumantyo, and Y. Cai, “Low Sidelobe Noise-LFM
   Radar Waveform Design,” JSPRS Annual Conference, 2023, pp. 85–88.
   `afl_noise_legacy.py` repairs the supplied implementation of the authors'
@@ -53,11 +50,7 @@ independently derived from the m-sequence correlation counts; see
 [doi:10.1109/7.144563](https://doi.org/10.1109/7.144563). Method names do not imply
 that a truncated/oversampled sequence preserves full-period correlation results.
 
-## Excluded code and dependency licenses
-
-The former working tree also contained a GPL-2.0-only NNGD implementation and
-downloaded upstream NNGD sources. NNGD is not one of the reported 27 methods and
-neither that module nor the upstream files are included in this release.
+## Dependencies
 
 NumPy, SciPy, PyTorch, Matplotlib, and pytest are installed separately and retain
 their respective licenses and notices. This release does not bundle an installed

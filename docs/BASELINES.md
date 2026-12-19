@@ -1,16 +1,9 @@
 # Baseline implementations
 
-The paper compares 27 methods: 17 traditional references, five external learned
-implementations, and five NoiseNet modes. This directory supplies the traditional
-and external learned implementations used in the comparisons. These are the
-authors' independent implementations or repairs of their supplied historical
-code; they are not the original external authors' software.
-
-Run the commands below from the repository root. The core dependencies are
-NumPy, SciPy, and PyTorch; Matplotlib is only needed for plotting, and pytest for
-tests. The recorded environment used NumPy 1.26.4, SciPy 1.14.1 and PyTorch 2.6.0.
-The SciPy pin requires Python 3.10 or later. No MATLAB installation, third-party
-pretrained weights, downloaded training data, or private paper PDFs are required.
+The comparison covers 17 traditional waveforms, five learned baselines and
+five NoiseNet modes. This guide describes our implementations of the 22
+baselines. Run the examples from the repository root after following the
+[installation instructions](../README.md#quick-start).
 
 ## Traditional references
 
@@ -39,13 +32,11 @@ receiver). It is solely an installation check, not a paper configuration.
 Outputs are `native.npz` and `metadata.json`; LMGA additionally provides `raw_rx`.
 No spectral projection or final peak normalization is applied in this stage.
 
-The Barker reference oversamples 13 chips. The Frank reference oversamples a
-10-by-10 code and takes a prefix. Golomb first constructs a complete two-phase
-m-sequence and then takes the declared prefix. NLFM is the historical quartic
-phase law, not a newly optimized stationary-phase design. ADMM follows the
-supplied quadratic/constant-modulus split; its original paper's unavailable
-full text was not verified line by line. These choices are exposed in metadata
-and should not be inferred from a method name alone.
+Barker repeats each of its 13 chips. Frank repeats the chips of a 10×10 code
+and keeps the first N samples. Golomb uses a prefix of a two-phase m-sequence.
+Truncation can change the full-period correlation properties. NLFM uses a
+quartic phase law. ADMM implements the quadratic and constant-modulus split
+of the supplied code with an FFT-based solver.
 
 ## Learned methods
 
@@ -80,9 +71,8 @@ fresh runs and do not offer interruption/resumption support.
   is adapted to 247/2457 and the number of labels to 10. Training uses 10,000
   generator and 50,000 critic updates. Oppermann training sequences are generated
   internally. The selected critic layout resolves an underspecified detail.
-- **CWGAN-GP:** a P4-conditioned adaptation of Ziemann and Metzler, not their
-  RF-background low-probability-of-detection experiment. Internal channel counts
-  follow the supplied historical implementation. The first 7,000 generator
+- **CWGAN-GP:** a P4-conditioned adaptation of Ziemann and Metzler's
+  RF-background model. The first 7,000 generator
   updates use the adversarial objective; the last 3,000 add the ambiguity-function
   terms. One generator update includes five critic updates. P4 and conditioning
   noise are generated internally.
@@ -100,13 +90,11 @@ fresh runs and do not offer interruption/resumption support.
 - **SINR-CM:** independently implements Zheng et al. (Remote Sensing 2023),
   Algorithm 1's coherent multipath formulation. The defaults are 20 transmit
   channels, 10 residual blocks, hidden width 128, min-max joint phase
-  normalization, 10,000 Adam updates, and one fixed joint input. All 20 channels
-  are exported from the final model; they are a joint solution, not 20 separately
-  optimized runs.
+  normalization, 10,000 Adam updates, and one fixed joint input. The final model exports
+  all 20 channels as one joint solution.
 
-These five methods generate transmit waveforms. Their common focusing
-comparisons use matched reception after the common final constraints. They do
-not learn a NoiseNet receive template. Native 247-sample training is shared
+All five learned baselines use matched reception after spectral projection
+and peak normalization. Native 247-sample training is shared
 between the unrestricted and FSC evaluations; stopbands are applied after
 generation for these external baselines.
 

@@ -68,14 +68,14 @@ def sample_pairs(model, config, size, generator, device, second=False, indices=N
 
 
 def objective(model, config, mask, frequencies, generator, size, rho=None, exact=None):
+    """Combine the focusing, Doppler and diversity terms from Eqs. (9)–(11)."""
     device = mask.device
     a, b, indices = sample_pairs(model, config, size, generator, device)
     tx, rx = constrain_pair(a, b, mask, config.amplitude_limit, config.receive_bandlimited)
     if exact is None:
         exact = config.noise_objective == "exact"
     if config.noise_objective == "noiseless":
-        # Explicit zero-noise design; rho=0 dB would mean strong noise instead.
-        # This takes priority over validate()'s exact=True evaluation request.
+        # Noiseless design overrides exact validation because rho=0 dB still adds noise.
         focus = focusing_error(tx, rx, noise=None).mean()
     elif exact:
         focus = expected_focusing_error(tx, rx, config.noise_db, config.amplitude_limit).mean()
@@ -103,9 +103,7 @@ def objective(model, config, mask, frequencies, generator, size, rho=None, exact
 def validate(model, config, mask, frequencies):
     model.eval()
     if config.architecture == "direct":
-        # A finite optimized bank has no unseen random inputs. Evaluate every
-        # member and every distinct ordered pair, rather than repeatedly
-        # selecting a small random subset for checkpoint selection.
+        # A finite bank permits validation over every member and distinct ordered pair.
         indices = torch.arange(model.count, device=mask.device)
         a, b = model(indices)
         tx, rx = constrain_pair(a, b, mask, config.amplitude_limit, config.receive_bandlimited)
@@ -129,8 +127,7 @@ def validate(model, config, mask, frequencies):
         return {"objective": float(loss), "focus": float(focus),
                 "doppler_sum": float(doppler), "diversity": float(diversity)}
     generator = torch.Generator(device=mask.device).manual_seed(170000 + config.seed)
-    # Fixed held-out generator inputs; noiseless training selects by the zero-noise
-    # objective, while exact/MC noise training selects by exact noise expectation.
+    # Reuse held-out inputs and evaluate noisy objectives by exact expectation.
     loss, terms = objective(model, config, mask, frequencies, generator,
                             config.validation_inputs, exact=True)
     return {"objective": float(loss), **{key: float(value) for key, value in terms.items()}}
@@ -189,31 +186,23 @@ def preserve_direct_initialization(model, config, mask, output_dir):
                        for key, value in arrays.items()}}
 
 
-def train(config, output_dir, resume=True, stop_after=None):
-    config.validate()
-    output_dir = Path(output_dir).resolve()
-    output_dir.mkdir(parents=True, exist_ok=True)
-    if (output_dir / "complete.json").exists():
-        stored = json.loads((output_dir / "config.json").read_text(encoding="utf-8"))
-        if stored != config.dict():
-            raise ValueError("Completed output belongs to a different configuration")
-        metadata = json.loads((output_dir / "metadata.json").read_text(encoding="utf-8"))
-        if metadata["implementation_sha256"] != implementation_hashes():
-            raise ValueError("Completed output belongs to an earlier implementation; use a fresh directory")
-        initial = metadata.get("initial_waveforms")
-        if initial and hashlib.sha256((output_dir / initial["file"]).read_bytes()).hexdigest() != initial["file_sha256"]:
-            raise ValueError("Completed output has a changed direct initialization artifact")
-        return json.loads((output_dir / "complete.json").read_text(encoding="utf-8"))
-    if (output_dir / "config.json").exists():
-        stored = json.loads((output_dir / "config.json").read_text(encoding="utf-8"))
-        if stored != config.dict():
-            raise ValueError("Output directory already belongs to a different configuration")
-    write_json(output_dir / "config.json", config.dict())
+def _read_completed_run(config, output_dir):
+    stored = json.loads((output_dir / "config.json").read_text(encoding="utf-8"))
+    if stored != config.dict():
+        raise ValueError("Completed output belongs to a different configuration")
+    metadata = json.loads((output_dir / "metadata.json").read_text(encoding="utf-8"))
+    if metadata["implementation_sha256"] != implementation_hashes():
+        raise ValueError("Completed output belongs to an earlier implementation; use a fresh directory")
+    initial = metadata.get("initial_waveforms")
+    if (initial and
+            hashlib.sha256((output_dir / initial["file"]).read_bytes()).hexdigest() != initial["file_sha256"]):
+        raise ValueError("Completed output has a changed direct initialization artifact")
+    return json.loads((output_dir / "complete.json").read_text(encoding="utf-8"))
+
+
+def _configure_runtime(config):
     device = device_for(config)
-    # CUDA optimizer intermediates may outlive a run until cyclic garbage
-    # collection even after model/optimizer references have been released.
-    # Collect before allocating the next model and resetting its peak counter.
-    # Keep the CUDA allocator cache available for reuse.
+    # Collect lingering CUDA tensors before resetting the peak memory counter.
     gc.collect()
     torch.set_num_threads(config.cpu_threads)
     random.seed(config.seed)
@@ -225,61 +214,99 @@ def train(config, output_dir, resume=True, stop_after=None):
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.allow_tf32 = False
     torch.backends.cuda.matmul.allow_tf32 = False
+    return device
+
+
+def _training_metadata(config, device, model, code_hashes, initial_waveforms):
+    return {
+        "config_sha256": config.fingerprint(),
+        "implementation_sha256": code_hashes,
+        "torch": torch.__version__,
+        "python": platform.python_version(),
+        "device": str(device),
+        "gpu": torch.cuda.get_device_name(device) if device.type == "cuda" else None,
+        "parameter_count": sum(p.numel() for p in model.parameters()),
+        "trainable_parameter_count": sum(p.numel() for p in model.parameters() if p.requires_grad),
+        "freeze_transmit": config.freeze_transmit,
+        "transmit_optimization": (
+            "fixed initialized direct waveform; receive variables train; shared final band/peak constraints remain active"
+            if config.freeze_transmit else "joint transmit and receive training"
+        ),
+        "checkpoint_selection": (
+            "minimum full finite-bank composite objective" if config.architecture == "direct"
+            else "minimum fixed-seed held-out composite objective"
+        ),
+        "checkpoint_includes_initialization": True,
+        "validation_steps": "0, 1, every validation_every updates, and the final update",
+        "design_objective": (
+            "zero-noise focusing" if config.noise_objective == "noiseless" else "noisy focusing expectation"
+        ),
+        "noise_objective": config.noise_objective,
+        "direct_initialization": config.direct_initialization,
+        "initial_waveforms": initial_waveforms,
+        "precision": {"amp": config.amp, "matmul_tf32": False, "cudnn_tf32": False},
+        "validation_scope": {
+            "members": config.direct_bank_size,
+            "diversity_pairs": config.direct_bank_size * (config.direct_bank_size - 1) if config.diversity_weight else 0,
+            "sampling": "all finite-bank members and distinct ordered pairs",
+        } if config.architecture == "direct" else {
+            "inputs": config.validation_inputs,
+            "sampling": "fixed held-out Gaussian inputs",
+        },
+        "amplitude_constraint": "final band-projected transmit peak",
+        "noise_model": (
+            "zero receiver noise during design; noisy evaluation levels remain configured"
+            if config.noise_objective == "noiseless" else
+            "proper iid complex Gaussian before effective receive filter"
+        ),
+        "legacy_result_reproduction": False,
+    }
+
+
+def _restore_training_state(saved, device, model, optimizer, scaler, generator):
+    model.load_state_dict(saved["model"])
+    optimizer.load_state_dict(saved["optimizer"])
+    scaler.load_state_dict(saved["scaler"])
+    generator.set_state(saved["generator_state"].cpu())
+    torch.set_rng_state(saved["torch_rng"].cpu())
+    if device.type == "cuda":
+        torch.cuda.set_rng_state_all([s.cpu() for s in saved["cuda_rng"]])
+
+
+def train(config, output_dir, resume=True, stop_after=None):
+    config.validate()
+    output_dir = Path(output_dir).resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    if (output_dir / "complete.json").exists():
+        return _read_completed_run(config, output_dir)
+    if (output_dir / "config.json").exists():
+        stored = json.loads((output_dir / "config.json").read_text(encoding="utf-8"))
+        if stored != config.dict():
+            raise ValueError("Output directory already belongs to a different configuration")
+    write_json(output_dir / "config.json", config.dict())
+
+    device = _configure_runtime(config)
     model = make_model(config).to(device)
     optimizer = torch.optim.RAdam(model.parameters(), lr=config.learning_rate)
     scaler = torch.amp.GradScaler("cuda", enabled=config.amp and device.type == "cuda", init_scale=128)
     generator = torch.Generator(device=device).manual_seed(config.seed + 10000)
     mask = system_mask(config.length, config.fs_hz, config.stopbands_hz, device=device)
-    # A disabled Doppler term never consumes a grid, even at validation.
     frequencies = frequencies_for(config, device) if config.doppler_weight else None
     initial_waveforms = preserve_direct_initialization(model, config, mask, output_dir)
     code_hashes = implementation_hashes()
-    metadata = {"config_sha256": config.fingerprint(), "implementation_sha256": code_hashes,
-                "torch": torch.__version__, "python": platform.python_version(),
-                "device": str(device), "gpu": torch.cuda.get_device_name(device) if device.type == "cuda" else None,
-                "parameter_count": sum(p.numel() for p in model.parameters()),
-                "trainable_parameter_count": sum(p.numel() for p in model.parameters() if p.requires_grad),
-                "freeze_transmit": config.freeze_transmit,
-                "transmit_optimization": "fixed initialized direct waveform; receive variables train; shared final band/peak constraints remain active"
-                                         if config.freeze_transmit else "joint transmit and receive training",
-                "checkpoint_selection": "minimum full finite-bank composite objective" if config.architecture == "direct"
-                                        else "minimum fixed-seed held-out composite objective",
-                "checkpoint_includes_initialization": True,
-                "validation_steps": "0, 1, every validation_every updates, and the final update",
-                "design_objective": "zero-noise focusing" if config.noise_objective == "noiseless"
-                                    else "noisy focusing expectation",
-                "noise_objective": config.noise_objective,
-                "direct_initialization": config.direct_initialization,
-                "initial_waveforms": initial_waveforms,
-                "precision": {"amp": config.amp, "matmul_tf32": False, "cudnn_tf32": False},
-                "validation_scope": {"members": config.direct_bank_size,
-                                     "diversity_pairs": config.direct_bank_size * (config.direct_bank_size - 1)
-                                        if config.diversity_weight else 0,
-                                     "sampling": "all finite-bank members and distinct ordered pairs"}
-                                    if config.architecture == "direct" else
-                                    {"inputs": config.validation_inputs, "sampling": "fixed held-out Gaussian inputs"},
-                "amplitude_constraint": "final band-projected transmit peak",
-                "noise_model": "zero receiver noise during design; noisy evaluation levels remain configured"
-                               if config.noise_objective == "noiseless" else
-                               "proper iid complex Gaussian before effective receive filter",
-                "legacy_result_reproduction": False}
+    metadata = _training_metadata(config, device, model, code_hashes, initial_waveforms)
+
     step, best, elapsed_before = 0, float("inf"), 0.0
     attempts, amp_skipped_updates = 0, 0
     last_path = output_dir / "last.pt"
     if last_path.exists():
         if not resume:
             raise ValueError("Existing checkpoint; use resume or a fresh output directory")
-        # This checkpoint is produced by this program, not an external pickled model.
+        # Full optimizer checkpoints require a trusted run directory.
         saved = torch.load(last_path, map_location=device, weights_only=False)
         if saved["config_sha256"] != config.fingerprint() or saved["implementation_sha256"] != code_hashes:
             raise ValueError("Refusing to resume after configuration/implementation changes")
-        model.load_state_dict(saved["model"])
-        optimizer.load_state_dict(saved["optimizer"])
-        scaler.load_state_dict(saved["scaler"])
-        generator.set_state(saved["generator_state"].cpu())
-        torch.set_rng_state(saved["torch_rng"].cpu())
-        if device.type == "cuda":
-            torch.cuda.set_rng_state_all([s.cpu() for s in saved["cuda_rng"]])
+        _restore_training_state(saved, device, model, optimizer, scaler, generator)
         step, best, elapsed_before = saved["step"], saved["best"], saved["elapsed_seconds"]
         attempts, amp_skipped_updates = saved["attempts"], saved["amp_skipped_updates"]
     write_json(output_dir / "metadata.json", metadata)
@@ -315,9 +342,7 @@ def train(config, output_dir, resume=True, stop_after=None):
 
     try:
         if not last_path.exists():
-            # Initialization competes under exactly the same validation objective
-            # as every later candidate. validate owns its RNG; do not evaluate a
-            # training loss or consume the training generator at step zero.
+            # Step zero competes for best.pt without advancing the training RNG.
             scores = validate(model, config, mask, frequencies)
             best = scores["objective"]
             if not math.isfinite(best):
@@ -365,8 +390,7 @@ def train(config, output_dir, resume=True, stop_after=None):
                 write_json(output_dir / "status.json", status)
                 print(json.dumps(status), flush=True)
         if step < config.steps:
-            # A requested stop at a completed-update boundary does not introduce
-            # an extra validation/checkpoint-selection opportunity.
+            # Stopping early must preserve the validation schedule.
             checkpoint()
             return {"state": "checkpointed", "step": step, "target_steps": config.steps}
         best_state = torch.load(output_dir / "best.pt", map_location=device, weights_only=True)
@@ -382,18 +406,13 @@ def train(config, output_dir, resume=True, stop_after=None):
                   "peak_gpu_bytes": torch.cuda.max_memory_allocated(device) if device.type == "cuda" else 0}
         write_json(output_dir / "complete.json", result)
         write_json(output_dir / "status.json", result)
-        # A completed run keeps its best weights and exported pairs. The optimizer
-        # checkpoint is only needed while a run is unfinished (large for L=2457).
+        # Only unfinished runs need the optimizer checkpoint.
         last_path.unlink()
-        # torch.save's temporary pickler classes can retain underlying CUDA
-        # storages in Python cycles even after tensor wrappers are released.
-        # Break those cycles while this run's model is still in scope, so the
-        # ordinary references can release its storage when this function exits.
+        # Break reference cycles retaining CUDA storage after torch.save.
         gc.collect()
         return result
     except BaseException as exc:
-        # Never serialize possibly half-applied optimizer updates or consumed
-        # random samples. Keep the last known safe checkpoint for exact replay.
+        # Keep the last complete update and its RNG state for replay.
         write_json(output_dir / "status.json", {"state": "interrupted" if isinstance(exc, KeyboardInterrupt) else "failed",
                                                 "step": step, "error": str(exc)})
         raise

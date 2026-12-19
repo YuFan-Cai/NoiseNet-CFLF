@@ -1,7 +1,7 @@
-"""Explicit-budget training and resumable export for the P4-conditioned CWGAN.
+"""Train and export a P4-conditioned CWGAN with checkpoint resumption.
 
-Only these new files are used; historical implementations and common evaluators
-remain unmodified. The default formal budget is 7000 no-AF + 3000 AF G updates.
+By default, the first 7,000 generator updates use the adversarial objective.
+The final 3,000 updates add the ambiguity-function terms.
 """
 from dataclasses import asdict, dataclass, field
 import csv
@@ -318,8 +318,8 @@ def train(config, output, *, resume=False, stop_after=None):
     output = Path(output)
     if not resume and output.exists():
         raise FileExistsError(output)
-    if resume and not (output/"last.pt").is_file():
-        raise FileNotFoundError(output/"last.pt")
+    if resume and not (output / "last.pt").is_file():
+        raise FileNotFoundError(output / "last.pt")
     if resume:
         completed = _resume_completed_export(config, output, stop_after)
         if completed is not None:
@@ -329,94 +329,157 @@ def train(config, output, *, resume=False, stop_after=None):
     if config.device.startswith("cuda") and not torch.cuda.is_available():
         raise RuntimeError("CUDA requested but unavailable")
     if config.device.startswith("cuda"):
-        torch.backends.cudnn.benchmark=False
-        torch.backends.cudnn.deterministic=config.deterministic
-        torch.backends.cuda.matmul.allow_tf32=False
-        torch.backends.cudnn.allow_tf32=False
+        torch.backends.cudnn.benchmark = False
+        torch.backends.cudnn.deterministic = config.deterministic
+        torch.backends.cuda.matmul.allow_tf32 = False
+        torch.backends.cudnn.allow_tf32 = False
         torch.cuda.reset_peak_memory_stats()
     torch.manual_seed(config.seed)
     model = CWGANConfig(**config.model)
     generator = P4ConditionalGenerator(model).to(config.device)
     critic = ConditionalCritic(model).to(config.device)
-    g_optimizer,d_optimizer=build_optimizers(generator,critic,config)
-    rng=torch.Generator(device="cpu").manual_seed(config.seed+100000)
-    step=0
-    prior_elapsed=0.
+    g_optimizer, d_optimizer = build_optimizers(generator, critic, config)
+    rng = torch.Generator(device="cpu").manual_seed(config.seed + 100000)
+    step = 0
+    prior_elapsed = 0.0
     if resume:
-        state=torch.load(output/"last.pt",map_location="cpu",weights_only=False)
+        state = torch.load(output / "last.pt", map_location="cpu", weights_only=False)
         # JSON canonicalization treats tuple/list choices equivalently.
-        if json.dumps(state['config'],sort_keys=True)!=json.dumps(config.to_dict(),sort_keys=True):
+        if json.dumps(state['config'], sort_keys=True) != json.dumps(config.to_dict(), sort_keys=True):
             raise ValueError("Resume configuration differs from checkpoint")
-        if state['source_hashes']!=sources():
+        if state['source_hashes'] != sources():
             raise ValueError("Resume training source mismatch")
-        generator.load_state_dict(state['generator']);critic.load_state_dict(state['critic'])
-        g_optimizer.load_state_dict(state['g_optimizer']);d_optimizer.load_state_dict(state['d_optimizer'])
+        generator.load_state_dict(state['generator'])
+        critic.load_state_dict(state['critic'])
+        g_optimizer.load_state_dict(state['g_optimizer'])
+        d_optimizer.load_state_dict(state['d_optimizer'])
         rng.set_state(state['train_rng'].cpu())
         torch.set_rng_state(state['torch_rng'].cpu())
         if config.device.startswith('cuda') and state.get('cuda_rng') is not None:
             torch.cuda.set_rng_state_all(state['cuda_rng'])
-        step=state['step'];prior_elapsed=state['elapsed_seconds']
+        step = state['step']
+        prior_elapsed = state['elapsed_seconds']
     else:
         output.mkdir(parents=True)
-        write_json(output/'config.json',config.to_dict())
-        write_json(output/'manifest.json',{'method':'P4-conditioned CWGAN-GP independent adaptation',
-                    'source_hashes':sources(),'parameter_counts':parameter_counts(generator,critic),
-                    'model_padded_length':model.padded_length,'author_parameter_count_equivalence_claimed':False,
-                    'validation_selection':'diagnostics only; no checkpoint optimization',
-                    'inference_batch_partition_frozen':config.inference_batch_size,
-                    'generator_BN_updates':'D fake generation is train-mode under no_grad; running statistics update during D and G steps',
-                    'paper_pretrain_convergence_claimed':False,'RF_LPD_reproduction_claimed':False})
-    started=time.perf_counter()
+        write_json(output / 'config.json', config.to_dict())
+        write_json(
+            output / 'manifest.json',
+            {
+                'method': 'P4-conditioned CWGAN-GP independent adaptation',
+                'source_hashes': sources(),
+                'parameter_counts': parameter_counts(generator, critic),
+                'model_padded_length': model.padded_length,
+                'author_parameter_count_equivalence_claimed': False,
+                'validation_selection': 'diagnostics only; no checkpoint optimization',
+                'inference_batch_partition_frozen': config.inference_batch_size,
+                'generator_BN_updates': 'D fake generation is train-mode under no_grad; running statistics update during D and G steps',
+                'paper_pretrain_convergence_claimed': False,
+                'RF_LPD_reproduction_claimed': False,
+            },
+        )
+    started = time.perf_counter()
+
     def save(name):
-        state={'step':step,'config':config.to_dict(),'source_hashes':sources(),
-               'generator':generator.state_dict(),'critic':critic.state_dict(),
-               'g_optimizer':g_optimizer.state_dict(),'d_optimizer':d_optimizer.state_dict(),
-               'train_rng':rng.get_state(),'torch_rng':torch.get_rng_state(),
-               'cuda_rng':torch.cuda.get_rng_state_all() if config.device.startswith('cuda') else None,
-               'elapsed_seconds':prior_elapsed+time.perf_counter()-started}
-        temporary=output/(name+'.tmp');torch.save(state,temporary);temporary.replace(output/name)
+        state = {
+            'step': step,
+            'config': config.to_dict(),
+            'source_hashes': sources(),
+            'generator': generator.state_dict(),
+            'critic': critic.state_dict(),
+            'g_optimizer': g_optimizer.state_dict(),
+            'd_optimizer': d_optimizer.state_dict(),
+            'train_rng': rng.get_state(),
+            'torch_rng': torch.get_rng_state(),
+            'cuda_rng': torch.cuda.get_rng_state_all() if config.device.startswith('cuda') else None,
+            'elapsed_seconds': prior_elapsed + time.perf_counter() - started,
+        }
+        temporary = output / (name + '.tmp')
+        torch.save(state, temporary)
+        temporary.replace(output / name)
+
     if not resume:
-        save('initial.pt');save('last.pt')
-        write_json(output/'status.json',{'state':'running','G':0,'D':0})
-    limit=config.generator_steps if stop_after is None else min(config.generator_steps,stop_after)
+        save('initial.pt')
+        save('last.pt')
+        write_json(output / 'status.json', {'state': 'running', 'G': 0, 'D': 0})
+    limit = config.generator_steps if stop_after is None else min(config.generator_steps, stop_after)
     if limit < step:
         raise ValueError("stop_after is before saved step")
     try:
-        while step<limit:
-            row=train_update(generator,critic,g_optimizer,d_optimizer,config,rng,step+1)
-            step+=1
-            if step%config.validation_every==0 or step==limit:
-                arrays=infer_fixed(generator,config.validation_count,config.validation_seed,
-                                   config.inference_batch_size,config.device)
-                diag=diagnostics(arrays['tx'])
-                row.update(diag);row['elapsed_seconds']=prior_elapsed+time.perf_counter()-started
-                path=output/'history.csv';exists=path.exists()
-                with path.open('a',newline='',encoding='utf-8') as f:
-                    writer=csv.DictWriter(f,fieldnames=list(row))
-                    if not exists:writer.writeheader()
+        while step < limit:
+            row = train_update(generator, critic, g_optimizer, d_optimizer, config, rng, step + 1)
+            step += 1
+            if step % config.validation_every == 0 or step == limit:
+                arrays = infer_fixed(
+                    generator,
+                    config.validation_count,
+                    config.validation_seed,
+                    config.inference_batch_size,
+                    config.device,
+                )
+                diag = diagnostics(arrays['tx'])
+                row.update(diag)
+                row['elapsed_seconds'] = prior_elapsed + time.perf_counter() - started
+                path = output / 'history.csv'
+                exists = path.exists()
+                with path.open('a', newline='', encoding='utf-8') as f:
+                    writer = csv.DictWriter(f, fieldnames=list(row))
+                    if not exists:
+                        writer.writeheader()
                     writer.writerow(row)
-                write_json(output/f'diagnostics_step_{step:07d}.json',row)
+                write_json(output / f'diagnostics_step_{step:07d}.json', row)
                 save('last.pt')
-                write_json(output/'status.json',{'state':'running','G':step,'D':step*config.critic_steps_per_generator,
-                                               'elapsed_seconds':row['elapsed_seconds']})
-                print(json.dumps(row),flush=True)
-        if step<config.generator_steps:
-            write_json(output/'status.json',{'state':'paused_at_explicit_stop_after','G':step,'D':step*config.critic_steps_per_generator})
-            return {'state':'paused_at_explicit_stop_after','G':step}
+                write_json(
+                    output / 'status.json',
+                    {
+                        'state': 'running',
+                        'G': step,
+                        'D': step * config.critic_steps_per_generator,
+                        'elapsed_seconds': row['elapsed_seconds'],
+                    },
+                )
+                print(json.dumps(row), flush=True)
+        if step < config.generator_steps:
+            write_json(
+                output / 'status.json',
+                {
+                    'state': 'paused_at_explicit_stop_after',
+                    'G': step,
+                    'D': step * config.critic_steps_per_generator,
+                },
+            )
+            return {'state': 'paused_at_explicit_stop_after', 'G': step}
         save('final.pt')
-        exported=export_checkpoint(output/'final.pt',output/'export',count=config.export_count,
-                    seed=config.export_seed,batch_size=config.inference_batch_size,device=config.device)
-        summary={'state':'complete','generator_updates':step,'critic_updates':step*config.critic_steps_per_generator,
-                 'pretrain_generator_updates':config.pretrain_generator_steps,
-                 'AF_generator_updates':step-config.pretrain_generator_steps,'export_waveforms':config.export_count,
-                 'elapsed_seconds':prior_elapsed+time.perf_counter()-started,'source_hashes':sources(),
-                 'peak_allocated_cuda_bytes':torch.cuda.max_memory_allocated() if config.device.startswith('cuda') else None,
-                 'peak_reserved_cuda_bytes':torch.cuda.max_memory_reserved() if config.device.startswith('cuda') else None,
-                 'checkpoint_exported':'final.pt','published_performance_reproduced':False,
-                 'author_performance_verification':'not independently verifiable from available information',
-                 'export_diagnostics':exported['diagnostics']}
-        write_json(output/'summary.json',summary);write_json(output/'status.json',summary)
+        exported = export_checkpoint(
+            output / 'final.pt',
+            output / 'export',
+            count=config.export_count,
+            seed=config.export_seed,
+            batch_size=config.inference_batch_size,
+            device=config.device,
+        )
+        summary = {
+            'state': 'complete',
+            'generator_updates': step,
+            'critic_updates': step * config.critic_steps_per_generator,
+            'pretrain_generator_updates': config.pretrain_generator_steps,
+            'AF_generator_updates': step - config.pretrain_generator_steps,
+            'export_waveforms': config.export_count,
+            'elapsed_seconds': prior_elapsed + time.perf_counter() - started,
+            'source_hashes': sources(),
+            'peak_allocated_cuda_bytes': torch.cuda.max_memory_allocated()
+            if config.device.startswith('cuda')
+            else None,
+            'peak_reserved_cuda_bytes': torch.cuda.max_memory_reserved()
+            if config.device.startswith('cuda')
+            else None,
+            'checkpoint_exported': 'final.pt',
+            'published_performance_reproduced': False,
+            'author_performance_verification': 'not independently verifiable from available information',
+            'export_diagnostics': exported['diagnostics'],
+        }
+        write_json(output / 'summary.json', summary)
+        write_json(output / 'status.json', summary)
         return summary
     except Exception as exc:
-        write_json(output/'status.json',{'state':'failed','G':step,'error':repr(exc)})
+        write_json(output / 'status.json', {'state': 'failed', 'G': step, 'error': repr(exc)})
         raise

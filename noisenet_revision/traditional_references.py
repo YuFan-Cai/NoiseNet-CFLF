@@ -1,9 +1,8 @@
-"""CPU reference generators extracted from the supplied historical designs.
+"""Generate raw complex128 transmit waveforms on the CPU.
 
-Return raw complex128 Tx only. The common runner owns FSC projection, final peak
-scaling and matched reception; this module performs no integer I/Q quantization.
-FMeth follows the published complex-ACF equations. An unspecified negative target
-PSD is a reported failure, never silently replaced by the old envelope algorithm.
+The common runner applies FSC projection, peak scaling and matched reception.
+The raw waveforms use floating-point IQ values without integer quantization.
+FMeth uses the complex ACF and a configurable policy for negative target PSD bins.
 """
 from __future__ import annotations
 
@@ -38,7 +37,7 @@ def m_sequence_bits(order, initial_state):
 
     state[0] is output before each update; feedback=dot(state,taps) modulo 2;
     the old state shifts toward the larger index. In this convention the forward
-    output recurrence polynomials are reciprocal to the manuscript polynomials.
+    output recurrence polynomials are reciprocal to the feedback polynomials.
     """
     if order not in M_TAPS:
         raise ValueError("Only the original M8/M12 recurrences are defined")
@@ -57,14 +56,13 @@ def m_sequence_bits(order, initial_state):
 
 
 def quartic_phase(length, fs_hz=FS_HZ, *, kr_hz_per_s=None):
-    """Manuscript Eq.18, with an explicit slope and declared nominal sample-time map.
+    """Quartic NLFM phase on the nominal pulse time grid.
 
-    None retains the earlier B-variable=100 MHz comparison choice. Passing
-    0.5e12 implements the slope stated in the manuscript appendix instead.
-    These are different parameterizations; metadata never conflates them.
+    The comparison uses B = 100 MHz and Kr = B / (2 * duration) by default.
+    Set kr_hz_per_s to override the default slope.
     """
     if length not in (247, 2457):
-        raise ValueError("Legacy quartic design is frozen only for 247/2457 samples")
+        raise ValueError("Quartic NLFM supports lengths 247 and 2457")
     duration = 1e-6 if length == 247 else 1e-5
     coefficient = 2e12 if length == 247 else 2e10
     b_variable = 100e6
@@ -81,12 +79,12 @@ def quartic_phase(length, fs_hz=FS_HZ, *, kr_hz_per_s=None):
         "nominal_duration_s": duration, "actual_sample_span_s": actual_span,
         "nominal_time_to_physical_time_derivative": time_mapping,
         "B_variable_hz": 2 * duration * kr, "Kr_hz_per_s": kr, "quartic_coefficient_per_s2": coefficient,
-        "slope_parameter_source": "old implementation B-variable=100 MHz" if kr_hz_per_s is None else "explicit caller slope; manuscript appendix uses 0.5e12",
+        "slope_parameter_source": "Comparison setting B = 100 MHz" if kr_hz_per_s is None else "Caller-specified slope",
         "nominal_continuous_frequency_endpoints_hz": [-edge_nominal_hz, edge_nominal_hz],
         "physical_time_continuous_frequency_endpoints_hz": [-edge_nominal_hz*time_mapping, edge_nominal_hz*time_mapping],
         "physical_time_continuous_sweep_hz": 2 * edge_nominal_hz * time_mapping,
         "frequency_scope": "Derivative of the deterministic continuous chirp under the declared sample-time map; not occupied bandwidth or the derivative of iid phase noise.",
-        "design_identity": "Original custom quartic phase; not a named optimized NLFM/window-design reproduction.",
+        "design_identity": "Quartic phase law without spectral-window optimization.",
     }
     return phase, metadata
 
@@ -169,11 +167,9 @@ def _circular_window_score(x, window):
 
 
 def fmeth_paper(initial, *, low, high, iterations=2000, history_every=100, negative_psd_policy="error"):
-    """Published complex-ACF/no-PAPR branch, stopping on unspecified operations.
+    """Run the complex-ACF branch without a PAPR constraint (Sec. 3.2.1).
 
-    Caller supplies spectrally shaped Gaussian input. The no-PAPR-constraint
-    branch is explicitly studied in Sec.3.2.1; this function does not substitute
-    a guessed alternating-projection algorithm for the optional PAPR stage.
+    The caller supplies the spectrally shaped Gaussian waveform.
     """
     x = _waveform(initial).copy()
     iterations = _integer(iterations, "iterations", 0)
@@ -225,7 +221,7 @@ def fmeth_paper(initial, *, low, high, iterations=2000, history_every=100, negat
                 "numerical_scale_rule": "Unit-energy rescaling each iteration, initial energy restored at return; homogeneous shape update unchanged.",
                 "objective_scope": "History is a descriptive circular-window ISL, not proof of descent or aperiodic full-lag optimization.",
                 "paper_mapping": "De Palo et al. 2020 Eq29-35 and Sec3.2.1 no-PAPR branch. No abs(ACF) operation.",
-                "PAPR_target": None, "PAPR_stage": "None, explicitly selecting the published unconstrained branch, not claiming the PAPR-controlled version.",
+                "PAPR_target": None, "PAPR_stage": "None. The unconstrained branch in Sec. 3.2.1 omits PAPR control.",
                 "FSC": "No native FSC constraint; common runner postprojection only.",
             }}
 
@@ -233,12 +229,11 @@ def fmeth_paper(initial, *, low, high, iterations=2000, history_every=100, negat
 def generate_reference(method, length, seed=41, *, fs_hz=FS_HZ, fmeth_iterations=2000,
                        fmeth_initial=None, history_every=100, kr_hz_per_s=None,
                        fmeth_negative_psd_policy="error"):
-    """Generate one raw Tx; return dict(tx, metadata[, history, stop]).
+    """Generate one raw Tx and its metadata, with optional history and stop data.
 
-    Methods: LFM, P4, M/M8/M12, NLFM, Noise-FM, CWGN, FMeth. M chooses M8 for
-    N<=255 and M12 otherwise, with a complete period generated before truncation.
-    Stochastic methods use the one supplied local RNG seed; this API does not
-    create a multi-seed study or optimize any generator hyperparameters.
+    Methods include LFM, P4, M/M8/M12, NLFM, Noise-FM, CWGN and FMeth.
+    M uses M8 for N<=255 and M12 otherwise, generating a complete period
+    before truncation. Stochastic methods use a local RNG seeded by the caller.
     """
     started = perf_counter()
     length = _integer(length, "length", 2)
@@ -258,7 +253,7 @@ def generate_reference(method, length, seed=41, *, fs_hz=FS_HZ, fmeth_iterations
         metadata.update(bandwidth_hz=fs_hz/2, bandwidth_fraction=.5, duration_s=(length-1)/fs_hz,
                         phase_formula="pi*(B/T)*t^2, centered physical t, B=fs/2",
                         endpoint_frequencies_hz=[-fs_hz/4, fs_hz/4],
-                        parameter_scope="New explicit user decision: half sampling bandwidth (122.8 MHz at fs=245.6 MHz). Not a reproduction of old appendix Kr or prior W07 full-band reference; old results remain unchanged.")
+                        parameter_scope="The LFM sweep spans half the sampling rate (122.8 MHz at fs = 245.6 MHz).")
     elif method == "P4":
         tx = p4(length)
         metadata["phase_formula"] = "pi*n^2/N - pi*n, n=0..N-1"
@@ -278,7 +273,7 @@ def generate_reference(method, length, seed=41, *, fs_hz=FS_HZ, fmeth_iterations
                         manuscript_polynomial="x^8+x^7+x^2+x+1" if order == 8 else "x^12+x^6+x^4+x+1",
                         forward_output_recurrence_polynomial="x^8+x^7+x^6+x+1" if order == 8 else "x^12+x^11+x^8+x^6+1",
                         polynomial_convention="Reciprocal polynomials under the historical shift/output convention.",
-                        sequence_scope="Nonzero states select shifts of one maximal sequence; truncated aperiodic correlation/separation must be evaluated, not inferred from full-period properties. Not a Gold family.")
+                        sequence_scope="Nonzero states select shifts of one maximal sequence. Truncation can change their correlation.")
     elif method in ("NLFM", "Noise-FM"):
         phase, info = quartic_phase(length, fs_hz, kr_hz_per_s=kr_hz_per_s)
         metadata.update(info)
@@ -287,9 +282,9 @@ def generate_reference(method, length, seed=41, *, fs_hz=FS_HZ, fmeth_iterations
             perturbation = rng.uniform(-np.pi, np.pi, size=length)
             tx = amplitude * np.exp(1j * (phase + .78 * perturbation))
             metadata.update(alpha=.78, amplitude_distribution="Rayleigh(scale=0.5)",
-                            phase_noise_distribution="iid Uniform[-pi,pi), multiplied by alpha=0.78; manuscript Eq18",
+                            phase_noise_distribution="Independent uniform phases in [-pi, pi) scaled by 0.78",
                             mean_perturbation_phasor_abs=float(abs(np.sinc(.78))),
-                            noise_meaning="Samplewise phase perturbation, not integrated stochastic frequency; nonzero mean phasor remains. The old Uniform[0,2pi) convention differs only by a common phase for paired draws.")
+                            noise_meaning="Samplewise phase perturbation, not integrated stochastic frequency; nonzero mean phasor remains. Paired draws from Uniform[0,2pi) differ only by a common phase.")
         else:
             tx = np.exp(1j * phase)
     elif method in ("CWGN", "FMeth"):
@@ -299,7 +294,7 @@ def generate_reference(method, length, seed=41, *, fs_hz=FS_HZ, fmeth_iterations
             tx = initial
         else:
             if length not in (247, 2457):
-                raise ValueError("FMeth manuscript delay windows are frozen only for N=247 or 2457")
+                raise ValueError("FMeth delay windows are defined for N=247 and N=2457")
             if fmeth_initial is not None:
                 initial = _waveform(fmeth_initial)
                 if initial.shape != (length,):

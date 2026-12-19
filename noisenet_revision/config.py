@@ -39,7 +39,7 @@ class Experiment:
     amp: bool = False
     evaluation_mc_trials: int = 0
     evaluation_doppler_points: int = 101
-    note: str = "Corrected implementation; results are not the original manuscript results."
+    note: str = ""
 
     def validate(self):
         if self.length < 3 or self.fs_hz <= 0 or self.amplitude_limit <= 0:

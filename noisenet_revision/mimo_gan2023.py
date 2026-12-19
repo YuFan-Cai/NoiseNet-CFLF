@@ -1,10 +1,7 @@
-"""Independent implementation of the core of Saarinen & Koivunen, MLSP 2023.
+"""Independent MIMO-GAN implementation based on Saarinen and Koivunen (MLSP 2023).
 
-Paper: doi:10.1109/MLSP55844.2023.10285933. This is not author code and has
-not yet reproduced the reported results. See W09_GAN2023_implementation_notes.md
-for the paper-to-code map, unresolved critic-layout detail, and Eq. (5) repair.
-All public waveform tensors use real IQ layout [batch, time, 2]. No receiver,
-frequency projection, trainer, or automatic hyperparameter sweep is included.
+DOI 10.1109/MLSP55844.2023.10285933. Waveforms use real IQ tensors with
+shape [batch, time, 2]. Training and spectral projection are separate steps.
 """
 from dataclasses import asdict, dataclass
 import math
@@ -21,11 +18,11 @@ PAPER_URL = "https://acris.aalto.fi/ws/portalfiles/portal/171614595/MIMO_GAN_Syn
 
 @dataclass(frozen=True)
 class MIMOGAN2023Config:
-    """Paper defaults plus explicitly recorded implementation choices.
+    """Model settings for the MLSP 2023 architecture.
 
-    hidden_size != 512 or critic_channels != 128 is a reduced/debug architecture,
-    not the paper architecture. Training-update budget is deliberately absent:
-    the inspected paper reports the D:G ratio, but not a total update count.
+    The reference sizes are 512 hidden units and 128 critic channels.
+    The paper gives the critic-to-generator update ratio. The training
+    configuration sets the total update count.
     """
 
     length: int = 31
@@ -107,15 +104,11 @@ def complex_to_iq(waveforms):
 
 
 def make_oppermann_dataset(config=None, *, device="cpu", dtype=torch.float32):
-    """Eq. (7), n-major / k-minor order; native output shape is [330,31,2].
+    """Generate Eq. (7) in n-major, k-minor order. Default shape is [330,31,2].
 
-    The native data enumerate k=1,...,N-1 and chip index i=0,...,N-1.
-    These are not all distinct: for native m=2,p=1 and odd N, k and N-k
-    produce identical codes. Keep the printed formula and all rows; do not
-    silently deduplicate or reinterpret the paper's maximal-family statement.
-    Phase construction uses float64 before the requested final cast. At composite
-    lengths the formula remains defined, but maximal-family claims do not follow.
-    No augmentation is baked into this finite deterministic training dataset.
+    Keep every k from 1 to N-1, including duplicate codes for k and N-k
+    when m=2, p=1 and N is odd. Composite lengths need not yield a maximal
+    family. Phases are computed in float64 before the requested final cast.
     """
     config = config or MIMOGAN2023Config()
     if dtype not in (torch.float32, torch.float64):
@@ -197,12 +190,10 @@ def _same_pad_2d(value, kernel, stride):
 
 
 class MIMOGAN2023Critic(nn.Module):
-    """Table-2-inspired critic with a disclosed resolution of omitted IQ axes.
+    """Table 2 critic with SAME padding on both time and IQ axes.
 
-    Keep both (36,2) Conv2D kernels literally; use SAME padding, including the IQ
-    width, and average the retained width before temporal global averaging. The
-    paper omits this axis/padding detail, so this is an implementation choice,
-    not a verified reconstruction of the unavailable author's source code.
+    Both convolutions use (36, 2) kernels. The paper leaves IQ padding and
+    reduction unspecified. Here we average the IQ axis before pooling in time.
     """
 
     def __init__(self, config=None):

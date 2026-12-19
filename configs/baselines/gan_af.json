@@ -3,7 +3,7 @@
   "method": "GAN-AF: independent PyTorch adaptation of the public MathWorks engineering example",
   "primary_source": "https://www.mathworks.com/help/radar/ug/generate-novel-radar-waveforms-using-GAN.html",
   "related_paper_doi": "10.1109/RadarConf2043947.2020.9266709",
-  "source_scope": "The public MathWorks implementation cites the 2020 paper. This is not the authors' source code; the original 2020 full text was not obtained in the bounded search, so no equation-by-equation original reproduction claim is made.",
+  "source_scope": "The PyTorch implementation follows the MathWorks example, which cites the 2020 paper.",
   "original_example": {
     "length": 256,
     "fs_hz": 1000000,
@@ -136,19 +136,19 @@
         "stopbands_hz": []
       }
     ],
-    "receiver": "MF of actual final Tx after public W01 projection/peak constraint",
+    "receiver": "Matched to the spectrally projected, peak-normalized transmit waveform.",
     "native_vs_fsc": "The same 247 native export is evaluated with and without FSC. Neither condition changes the GAN's training objective."
   },
   "explicit_adaptations": [
-    "AF critic input is 129 predeclared Doppler points nu=f*T in [-8,8], T=N/fs, with all 2N-1 delays and every N waveform sample. It is a central AF window, not the official complete Doppler map.",
-    "Generator starts at width ceil(N/32), applies all five width-doubling transposed convolutions, then keeps N of 32*ceil(N/32) output chips. N247 drops 9 generated trailing chips; N2457 drops 7. No input waveform or AF uses only the first256 samples.",
-    "Frank/P1/P2 use the first N chips of the nearest valid square code (256/2500); P3/P4/ZC use N directly. P2 requires even square order.",
-    "ZC roots are the coprime subset of [1,5,7]: N247 uses all three; N2457 excludes7. Positive-phase ZC convention follows official PhaseCodedWaveform.",
-    "Independent synthetic data are regenerated from the official six-family recipe with fixed seed; they are not the downloaded 256-point original dataset.",
-    "Microbatch1 accumulates the mean over effective16 before each optimizer update. There is no BatchNorm in G or D; dropout masks remain independent per observation. This preserves the mean objective, but does not imply identical random-number traces to a single batched call.",
-    "Use float32/complex64, no AMP/TF32, Glorot initialization and zero biases. The example's double input cast is not retained.",
-    "The documented weightDecay=1e-4 is implemented as coupled L2 in both Adam optimizers. Attached helperTrainGAN was unavailable in local2021 MATLAB and not downloaded; exact helper application is not independently verified.",
-    "Public imageInputLayer normalization is resolved as no additional centering in this independent custom-loop port; no undocumented dataset mean is inferred.",
-    "Select the final predeclared10000G/40000D checkpoint;32 held-out native validations monitor only. No additional seeds or hyperparameter search."
+    "The critic uses 129 normalized Doppler points in [-8, 8] (nu = f*N/fs) and all 2N-1 delays.",
+    "Five transposed convolutions expand ceil(N/32) positions to 32*ceil(N/32). Retain the first N samples.",
+    "Frank, P1 and P2 use length-N prefixes of square codes with 256 or 2500 chips. P2 requires even order. P3, P4 and ZC use N chips.",
+    "Positive-phase ZC uses roots from [1, 5, 7] coprime to N. Exclude 7 at N=2457.",
+    "A fixed seed generates the six-family training bank.",
+    "Average gradients over 16 single-waveform microbatches with independent dropout masks.",
+    "Use float32 and complex64, Glorot initialization and zero biases. Disable AMP and TF32.",
+    "Both Adam optimizers use coupled L2 weight decay of 1e-4.",
+    "Inputs receive no additional mean centering.",
+    "Export after 10000 generator and 40000 critic updates. Monitor progress on 32 held-out inputs."
   ]
 }

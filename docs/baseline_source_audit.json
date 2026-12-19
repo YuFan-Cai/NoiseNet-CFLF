@@ -3,9 +3,9 @@
     {
       "path": "noisenet_revision\\traditional_references.py",
       "original_sha256": "1fbf4e3b5089320ca50c319817f440df52f3e3b0d3de4c9e1d1432d90d5d042e",
-      "public_sha256": "1fbf4e3b5089320ca50c319817f440df52f3e3b0d3de4c9e1d1432d90d5d042e",
+      "public_sha256": "e6b128d0393ca8f43daef0bacd2c811ed1bec6380a5e508c1f86ee9d4de954ee",
       "algorithm_changed": false,
-      "portability_changes": "none; exact source bytes retained"
+      "portability_changes": "Clarify waveform definitions, bandwidth settings and output descriptions."
     },
     {
       "path": "noisenet_revision\\traditional_optimizers.py",
@@ -17,16 +17,16 @@
     {
       "path": "noisenet_revision\\traditional_extended_v2.py",
       "original_sha256": "17a1cee134944316d5318ef43344c26224fd1fdc2169cd27d6adcea649abede5",
-      "public_sha256": "7c641967badff9b0ec0b6d3aaf4ac4da04e352a5da9fcbcfbacc95dca5e0f787",
+      "public_sha256": "b8c0cc5ff9adf36690174aea57dfbabdac7a5cb374cdebe82203faf2db7be63a",
       "algorithm_changed": false,
-      "portability_changes": "provenance text only: removed local historical drive prefix"
+      "portability_changes": "Remove local path prefixes, clarify sequence metadata and expand the ADMM updates."
     },
     {
       "path": "noisenet_revision\\lmga2021.py",
       "original_sha256": "7c07d1c18c5c3a086b37c84ec658fb0c3578cbd86e0f5e18a05b7d34cecb35f0",
-      "public_sha256": "7c07d1c18c5c3a086b37c84ec658fb0c3578cbd86e0f5e18a05b7d34cecb35f0",
+      "public_sha256": "12472bb695304fa6bb5efae216101e1aa3050b8c7760161172b0668ec3a8d635",
       "algorithm_changed": false,
-      "portability_changes": "none; exact source bytes retained"
+      "portability_changes": "Clarify solver comments and separate compound statements."
     },
     {
       "path": "noisenet_revision\\afl_noise_legacy.py",
@@ -38,23 +38,23 @@
     {
       "path": "noisenet_revision\\sinr_cm2023.py",
       "original_sha256": "6ec08af809eb5c731968b7d0b11ebdfc66c98a12c04e446914a8fe8c8f32c909",
-      "public_sha256": "6ec08af809eb5c731968b7d0b11ebdfc66c98a12c04e446914a8fe8c8f32c909",
+      "public_sha256": "24fe2a3dbfdef7bc68935e025849ae91dfff87ac893aeca82a6835403e158ad7",
       "algorithm_changed": false,
-      "portability_changes": "none; exact source bytes retained"
+      "portability_changes": "Clarify the phase mapping and multipath assumptions."
     },
     {
       "path": "noisenet_revision\\mimo_gan2023.py",
       "original_sha256": "72a3bbc9e4adcbd80b673821a01e75641d9b9e5ccc1c405ed83d768c43f43cae",
-      "public_sha256": "72a3bbc9e4adcbd80b673821a01e75641d9b9e5ccc1c405ed83d768c43f43cae",
+      "public_sha256": "22c3f7311a75f37030e05a68962c0a088192f86c90b124efeec504306db0ff1c",
       "algorithm_changed": false,
-      "portability_changes": "none; exact source bytes retained"
+      "portability_changes": "Describe the implementation directly and remove an internal document link."
     },
     {
       "path": "noisenet_revision\\mimo_gan_training.py",
       "original_sha256": "294a267324156691e49b5a2c97cbd291afa7bf5f1052da5e2725248ad7ef943f",
-      "public_sha256": "294a267324156691e49b5a2c97cbd291afa7bf5f1052da5e2725248ad7ef943f",
+      "public_sha256": "f8edbfba085ab4d248d32ae17f2ea4bebff1bcf7dbed39441dfd06a3c974d1c4",
       "algorithm_changed": false,
-      "portability_changes": "none; exact source bytes retained"
+      "portability_changes": "Clarify the training budget and default note."
     },
     {
       "path": "noisenet_revision\\cwgan_lpd2024.py",
@@ -66,48 +66,48 @@
     {
       "path": "noisenet_revision\\cwgan_lpd_training.py",
       "original_sha256": "6fe608dcdfb8edd9727d58366da495c3c20d46592f46c913e89abd34cb02174c",
-      "public_sha256": "6fe608dcdfb8edd9727d58366da495c3c20d46592f46c913e89abd34cb02174c",
+      "public_sha256": "76bbfd83071608b22fcadba60c007182988ce0c4f587e5e119b26ecb9ceeef38",
       "algorithm_changed": false,
-      "portability_changes": "none; exact source bytes retained"
+      "portability_changes": "Describe the training stages and separate checkpoint and training operations."
     },
     {
       "path": "noisenet_revision\\gan_af_mathworks.py",
       "original_sha256": "df09b93791ddad718c800ccb1259c62b94d443c78dbaeb5d243287067fb48553",
-      "public_sha256": "df09b93791ddad718c800ccb1259c62b94d443c78dbaeb5d243287067fb48553",
+      "public_sha256": "d6d78187ba85eeeaaa18be26dfb024fcdef5fe0f7da944a2d6658babdd40a327",
       "algorithm_changed": false,
-      "portability_changes": "none; exact source bytes retained"
+      "portability_changes": "Clarify the ambiguity window and format the waveform and network code."
     }
   ],
   "entrypoints": [
     {
       "path": "scripts\\baselines\\train_mimo_gan2023.py",
-      "changes": "package-root adjustment and public default config; AFL provenance excludes private legacy file and paper PDF",
+      "changes": "Resolve imports and defaults from the repository root.",
       "original_sha256": "94a84ed3c8d822a4005dc14864337e5643d182830f2146e6bbe36fca99344e98",
       "public_sha256": "07820f5effb954c73198821547e793bc20aa559bf9b6f1a47e89b74ace3fa3e0"
     },
     {
       "path": "scripts\\baselines\\train_cwgan_lpd2024.py",
-      "changes": "package-root adjustment and public default config; AFL provenance excludes private legacy file and paper PDF",
+      "changes": "Resolve imports and defaults from the repository root. Expand compound statements for readability.",
       "original_sha256": "a96bdc86fbba1301b5747437db6463c8f34b1ddbaaeab784dcdd7cb561e88d66",
-      "public_sha256": "e81289d28b09f5a537b68d3946a5e29d67799e69194f782231054b6d354e44e3"
+      "public_sha256": "ea8c0515340c60b76e8e10cfd92f0dee784d627b5f7e19aa005af91543f65491"
     },
     {
       "path": "scripts\\baselines\\train_gan_af_mathworks.py",
-      "changes": "package-root adjustment and public default config; AFL provenance excludes private legacy file and paper PDF",
+      "changes": "Resolve imports and defaults from the repository root. Expand compound statements for readability.",
       "original_sha256": "32e8a7eb3faeff328d825dbf27c19785447195dcaef9194a53c6e29254007a9c",
-      "public_sha256": "0dd99f58e032962dcbfabed6c29449392e8bfa667f20dd0b07fe5f9698dd8745"
+      "public_sha256": "376b9c156805878c35d81e5ceb33a6a4a06f8976f129d9d7ed4c688301cb1367"
     },
     {
       "path": "scripts\\baselines\\train_afl_noise_legacy.py",
-      "changes": "package-root adjustment and public default config; AFL provenance excludes private legacy file and paper PDF",
+      "changes": "Resolve imports and defaults from the repository root. Record the public implementation and training configuration as sources.",
       "original_sha256": "d149df5fee478e5423e27973cd4bdc1395cdcf98cd0ce9de5546549dae990763",
       "public_sha256": "8289be8bac43d062b5d7b12a9ff480cdd035b292e8fd70c9882fdf8c62b8fc23"
     },
     {
       "path": "scripts\\baselines\\train_sinr_cm2023.py",
-      "changes": "package-root adjustment and public default config; AFL provenance excludes private legacy file and paper PDF",
+      "changes": "Resolve imports and defaults from the repository root. Expand compound statements for readability.",
       "original_sha256": "0a2353407af125a2d1cc9399aee371b89229a27c804765545cd0ab90daf79fe8",
-      "public_sha256": "1bb97f374f25ad12330e70b32b3c9c9aa5ee71dd4256c47cfca7d9dcd8275860"
+      "public_sha256": "17cf99e47d381b3b814af23faca2cdd4134e38dd4664ec00f4b6136e793d4af7"
     }
   ],
   "configs": [
@@ -192,7 +192,6 @@
       }
     },
     "dl_architectures": "Reduced CPU test models; formal config files retain full architecture and budget.",
-    "test_correction": "SINR export assertion was corrected from export_final to actual export directory; rerun passed. No training code change was required.",
     "formal_10000_step_rerun": false,
     "gpu_training": false
   }

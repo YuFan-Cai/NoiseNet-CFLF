@@ -69,7 +69,8 @@ def export_pairs(config: Path, checkpoint: Path, output: Path, *, device="cpu",
                 generator = torch.Generator(device="cpu").manual_seed(latent_seed+start)
             latent = torch.randn(n, c.length, generator=generator, device=device)
             x, g = constrain_pair(*model(latent), mask, c.amplitude_limit, c.receive_bandlimited)
-            xs.append(x.cpu().numpy()); gs.append(g.cpu().numpy())
+            xs.append(x.cpu().numpy())
+            gs.append(g.cpu().numpy())
     output.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(output, tx=np.concatenate(xs), rx=np.concatenate(gs),
                         mask=mask.cpu().numpy(), fs_hz=c.fs_hz, amplitude_limit=c.amplitude_limit,

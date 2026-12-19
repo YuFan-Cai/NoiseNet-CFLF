@@ -13,10 +13,7 @@ python scripts/evaluate_pairs.py outputs/cpu_smoke/waveforms.npz --output output
 python -m pytest tests/test_portable_metrics.py tests/test_training.py -q
 ```
 
-The smoke config uses the actual NoiseNet architecture at 17 samples and runs
-two CPU optimizer updates. Its numerical result is an installation check,
-not a paper result. Tests and training write outputs only to the locations
-requested by the caller or to pytest temporary directories.
+This two-update CPU run checks training and export on a 17-sample network.
 
 ## Train one of the five modes
 
@@ -55,19 +52,19 @@ python -m noisenet_revision.cli train configs/paper/2457_VM.json outputs/2457_VM
 ```
 
 These are full training commands. Use a new output directory for a different
-config or implementation. An interrupted run resumes only if its stored
-configuration and implementation hashes match. `best.pt`, `config.json`,
+config or implementation. Resume an interrupted run with its original Git revision and configuration.
+The trainer checks both source and configuration hashes. `best.pt`, `config.json`,
 `history.csv`, `metadata.json`, and paired `waveforms.npz` are saved. Completed
 runs remove the large resumable optimizer checkpoint. The generic `evaluate`
 subcommand in `noisenet_revision.cli` is the original integer-grid diagnostic;
 use `scripts/evaluate_pairs.py` for refined-delay results.
 
-P and S retain their archived `diversity_mode="symmetric"` field, which has
-no effect when u=0. The diversity-enabled paper configurations explicitly
-use `legacy_first`, the first-waveform-energy normalization. Do not rely on
-the dataclass defaults: its historical step count and diversity normalization
-are not the paper protocol. `doppler_stable` repeat diagnostics are not used
-to replace the verified main configurations.
+For the paper runs, use the supplied JSON files. SM and VM use
+`legacy_first` in `diversity_penalty`, which divides the squared inner
+product by the first waveform's squared energy (Eq. (10)). With u=0 the
+normalization setting has no effect. Some training notes refer to the
+14-group ablation because the main comparison reuses those P and S models.
+The focusing evaluation below generates a separate 1,001-pair population.
 
 ## Load weights and regenerate associated pairs
 
@@ -182,7 +179,7 @@ python -m noisenet_revision.cli train configs/ablation14/247/A2.json outputs/abl
 python scripts/evaluate_pairs.py outputs/ablation/247/A2/waveforms.npz --output outputs/ablation/247/A2/refined.json
 ```
 
-Never pass A1/B1 to the training command: their config inherits a `steps`
+Generate A1 and B1 with `make_matched_reference.py`. Each config inherits a `steps`
 field for shared physical settings, but those cells execute zero updates.
 All optimized rows use 10,000 updates. Their final evaluation remains noisy,
 including rows trained without noise. Direct/fixed optimized rows have one

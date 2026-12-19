@@ -1,13 +1,8 @@
-"""Differentiable waveform physics for the NoiseNet revision.
+"""Differentiable waveform and receiver operations for NoiseNet-CFLF.
 
-Sequences use their final dimension for time; leading dimensions are batch
-dimensions.  Complex64 and complex128 are retained throughout.  No function
-sets a global device, changes a random seed, or silently changes a metric by
-clamping its denominator.
-
-The system mask uses the *unshifted* ordering of ``torch.fft.fftfreq``.  Peak
-normalisation is performed after band projection.  Receive responses represent
-``g`` in the paper, so the filtering kernel is ``conj(flip(g))``.
+The last axis holds time samples. Leading axes are batch dimensions.
+Masks follow torch.fft.fftfreq order. The receiver template g corresponds
+to the filter kernel conj(flip(g)).
 """
 
 from __future__ import annotations
@@ -21,10 +16,7 @@ import torch
 from torch import Tensor
 
 
-# A relative inner product at or below this multiple of machine epsilon is
-# numerically singular for the peak-normalised focusing metric.  The caller
-# must handle a singular pair explicitly (e.g. by a separately named alignment
-# penalty during training), rather than treating a clamped value as the metric.
+# Treat |E0| / (||tx|| ||rx||) <= 16 machine epsilons as numerically singular.
 E0_RELATIVE_EPS_MULTIPLIER = 16.0
 
 _SIGNAL_DTYPES = (torch.float32, torch.float64, torch.complex64, torch.complex128)
@@ -33,16 +25,10 @@ _VALIDATION_CHECKS: ContextVar[bool] = ContextVar("physics_validation_checks", d
 
 @contextmanager
 def validation_checks(enabled: bool = True):
-    """Temporarily enable or disable numerical validity checks.
+    """Toggle numerical checks without changing shape, dtype or device checks.
 
-    Public calls validate by default.  A training loop can use
-    ``with validation_checks(False):`` after validating its configuration and
-    masks, and check loss/gradients for finiteness itself.  This avoids the CUDA
-    host synchronisations required by finite-value, binary-mask, positive-energy
-    and near-zero-E0 checks.  Shape, dtype, device and Python scalar checks remain
-    active.  Disabling validation does not clamp denominators or replace invalid
-    results: invalid arithmetic remains nonfinite and must be caught by the
-    caller.  Nested contexts and exceptions restore the previous setting.
+    Training can disable these checks to avoid CUDA synchronizations when
+    the caller checks the loss and gradients for finite values.
     """
     if not isinstance(enabled, bool):
         raise TypeError("enabled must be bool")
@@ -86,6 +72,14 @@ def _positive_energy(x: Tensor, name: str) -> Tensor:
     return energy
 
 
+def _check_alignment(e0: Tensor, tx_energy: Tensor, rx_energy: Tensor) -> None:
+    """Check the shared zero-lag reference before normalizing by E0."""
+    relative_e0 = e0.abs() / (tx_energy.sqrt() * rx_energy.sqrt())
+    threshold = E0_RELATIVE_EPS_MULTIPLIER * torch.finfo(tx_energy.dtype).eps
+    if bool((relative_e0 <= threshold).any()) or not bool(torch.isfinite(relative_e0).all()):
+        raise ValueError("target inner product E0 is zero or numerically singular")
+
+
 def _positive_scalar(value: float, name: str) -> float:
     value = float(value)
     if not math.isfinite(value) or value <= 0:
@@ -102,18 +96,15 @@ def system_mask(
 ) -> Tensor:
     """Return a binary mask in native FFT order.
 
-    Each closed interval ``(low, high)`` excludes frequencies whose absolute
-    value is in that interval.  Bounds must lie in ``[0, fs_hz / 2]``; invalid
-    bands raise instead of silently producing an ineffective constraint.
-    ``dtype`` may be bool, float32, or float64.
+    Each interval excludes bins with low <= abs(f) <= high, in Hz.
+    Both limits must lie in [0, fs_hz / 2].
     """
     if isinstance(length, bool) or not isinstance(length, int) or length < 1:
         raise ValueError("length must be a positive integer")
     fs_hz = _positive_scalar(fs_hz, "fs_hz")
     if dtype not in (torch.bool, torch.float32, torch.float64):
         raise TypeError("mask dtype must be bool, float32, or float64")
-    # Double precision avoids moving a band boundary through a bin because of
-    # a float32 frequency-grid rounding error.  The returned dtype is explicit.
+    # Compute band edges in float64 to keep boundary bins stable.
     frequencies = torch.fft.fftfreq(
         length, d=1.0 / fs_hz, device=device, dtype=torch.float64
     ).abs()
@@ -131,11 +122,7 @@ def system_mask(
 
 
 def project_band(x: Tensor, mask: Tensor) -> Tensor:
-    """Apply a binary orthogonal spectral projection to the final dimension.
-
-    The mask must already be in native FFT order.  An all-zero result is valid
-    here; functions that normalise a waveform reject zero-energy results.
-    """
+    """Project the last axis onto the retained FFT bins."""
     _sequence(x, "x")
     if not isinstance(mask, Tensor) or mask.ndim != 1 or mask.shape[0] != x.shape[-1]:
         raise ValueError("mask must be a one-dimensional tensor matching the sequence")
@@ -157,12 +144,10 @@ def constrain_pair(
     amplitude_limit: float = 1.0,
     receive_bandlimited: bool = True,
 ) -> tuple[Tensor, Tensor]:
-    """Project, then normalise the final transmit and receive sequences.
+    """Apply spectral projection and scaling as in Eq. (2).
 
-    The transmit sequence has peak magnitude ``amplitude_limit`` (up to
-    floating-point roundoff); a single scalar per waveform preserves its
-    stopbands.  The receive sequence has unit L2 norm.  By default both branches
-    use the same system projection.  Zero-energy branches raise ``ValueError``.
+    The transmitter has peak magnitude amplitude_limit and the receiver
+    has unit L2 norm. By default both use the same spectral mask.
     """
     _pair(tx_raw, rx_raw)
     amplitude_limit = _positive_scalar(amplitude_limit, "amplitude_limit")
@@ -176,10 +161,9 @@ def constrain_pair(
 
 
 def linear_response(tx: Tensor, rx: Tensor) -> Tensor:
-    """Return the complete linear convolution with ``conj(flip(rx))``.
+    """Compute the aperiodic correlation in Eq. (1) via FFT convolution.
 
-    The response length is ``2 * L - 1`` and the zero-delay sample is ``L - 1``.
-    Batch dimensions are broadcast as in ordinary torch arithmetic.
+    For N samples the response has length 2N - 1, with zero lag at N - 1.
     """
     _pair(tx, rx)
     n_fft = 2 * tx.shape[-1] - 1
@@ -189,26 +173,17 @@ def linear_response(tx: Tensor, rx: Tensor) -> Tensor:
 
 
 def focusing_error(tx: Tensor, rx: Tensor, noise: Tensor | None = None) -> Tensor:
-    """Return the paper's L1 error of normalised detected power per pair.
+    """Compute the focusing error in Eq. (4) for each waveform–receiver pair.
 
-    Noise is added to the already constrained transmit sequence, before receive
-    convolution.  Normalisation always uses the *noise-free target* inner
-    product, not the largest noisy sample.  The receive sequence is assumed to
-    include the selected receive-chain constraint.
-
-    Zero-energy signals and numerically singular target inner products raise
-    ``ValueError``.  Singularity means ``abs(E0)/(||tx||*||rx||) <= 16*eps``
-    for the real component dtype.  No denominator is silently clamped.
+    Add receiver noise before filtering as in Eq. (3). Normalize by the
+    noise-free target power at zero lag, even when the noisy peak shifts.
     """
     _pair(tx, rx)
     e0 = (tx * rx.conj()).sum(dim=-1)
     if _VALIDATION_CHECKS.get():
         tx_energy = _positive_energy(tx, "tx")
         rx_energy = _positive_energy(rx, "rx")
-        relative_e0 = e0.abs() / (tx_energy.sqrt() * rx_energy.sqrt())
-        threshold = E0_RELATIVE_EPS_MULTIPLIER * torch.finfo(tx.real.dtype).eps
-        if bool((relative_e0 <= threshold).any()) or not bool(torch.isfinite(relative_e0).all()):
-            raise ValueError("target inner product E0 is zero or numerically singular")
+        _check_alignment(e0, tx_energy, rx_energy)
     if noise is not None:
         _sequence(noise, "noise")
         if noise.device != tx.device or noise.dtype != tx.dtype:
@@ -231,9 +206,7 @@ class _GaussianPeakError(torch.autograd.Function):
     @staticmethod
     def forward(ctx, variance_ratio: Tensor) -> Tensor:
         ctx.save_for_backward(variance_ratio)
-        # The value at zero is its exact continuous limit.  Using one solely
-        # in this unused branch prevents division by zero; positive inputs
-        # are never floored or otherwise altered.
+        # Substitute a safe divisor at zero, then return the exact limit.
         safe_ratio = torch.where(variance_ratio == 0, torch.ones_like(variance_ratio), variance_ratio)
         argument = 2 / safe_ratio
         value = (safe_ratio + 2) * torch.special.i0e(argument) + 2 * torch.special.i1e(argument)
@@ -254,17 +227,12 @@ class _GaussianPeakError(torch.autograd.Function):
 
 
 def gaussian_peak_error(variance_ratio: Tensor) -> Tensor:
-    """Exact ``E[abs(abs(1 + sqrt(a)*Z)**2 - 1)]`` for ``Z ~ CN(0,1)``.
+    """Return the center term psi(a) in Eq. (6) for a = variance_ratio.
 
-    With ``a=variance_ratio``, the value is
-    ``(a+2)*i0e(2/a) + 2*i1e(2/a)`` and its derivative is
-    ``(1+2/a)*i0e(2/a)``.  Scaled Bessel functions prevent exponential overflow;
-    a custom backward avoids cancellation for small positive ``a``.
-
-    ``a`` must be a finite nonnegative float32/64 tensor.  The exact value at
-    zero is zero; the right derivative is infinite.  Positive subnormal ratios
-    are rejected with validation enabled, because reciprocal formation can
-    overflow at that scale.  No positive variance is silently clamped.
+    The scaled Bessel functions give (a+2)*i0e(2/a) + 2*i1e(2/a).
+    Its derivative (1+2/a)*i0e(2/a) avoids cancellation at small a.
+    At zero the value is zero and the right derivative is infinite.
+    Validation rejects subnormal positive inputs to avoid overflow in 2/a.
     """
     if not isinstance(variance_ratio, Tensor) or variance_ratio.dtype not in (torch.float32, torch.float64):
         raise TypeError("variance_ratio must be a float32/64 tensor")
@@ -283,21 +251,12 @@ def expected_focusing_error(
     reference_noise_db: Tensor,
     amplitude_limit: float = 1.0,
 ) -> Tensor:
-    """Exact Gaussian expectation of equation (1), per pair and noise level.
+    """Evaluate Eq. (6) for every pair and reference noise level.
 
-    Output shape is the broadcast batch shape followed by the number of noise
-    levels.  Assumptions match ``focusing_error``: an L-sample white proper
-    complex Gaussian disturbance is added before the receive convolution, the
-    complete ``2L-1`` linear response is evaluated, and every delay has unit
-    weight.  This is not valid unchanged for coloured noise, another noise
-    window, or custom delay weights.
-
-    Let ``a = sigma**2 * ||rx||**2 / abs(E0)**2``, with
-    ``sigma**2 = amplitude_limit**2 * 10**(-rho/10)``.  The expectation is the
-    noise-free off-target power plus ``(L-1)*a + gaussian_peak_error(a)``.
-    Only one noise-free convolution is needed for all noise levels.  This
-    function does not average or sum levels or pairs; callers must preserve
-    the intended objective weighting explicitly.
+    For N white complex Gaussian noise samples, the expected error is
+    the noise-free sidelobe power plus (N-1)*a + gaussian_peak_error(a),
+    where a = sigma**2 * ||rx||**2 / abs(E0)**2. One correlation serves
+    all levels. The last output axis indexes the reference noise levels.
     """
     _pair(tx, rx)
     amplitude_limit = _positive_scalar(amplitude_limit, "amplitude_limit")
@@ -310,10 +269,7 @@ def expected_focusing_error(
     e0 = (tx * rx.conj()).sum(dim=-1)
     if _VALIDATION_CHECKS.get():
         tx_energy = _positive_energy(tx, "tx")
-        relative_e0 = e0.abs() / (tx_energy.sqrt() * rx_energy.sqrt())
-        threshold = E0_RELATIVE_EPS_MULTIPLIER * torch.finfo(tx.real.dtype).eps
-        if bool((relative_e0 <= threshold).any()) or not bool(torch.isfinite(relative_e0).all()):
-            raise ValueError("target inner product E0 is zero or numerically singular")
+        _check_alignment(e0, tx_energy, rx_energy)
     response = linear_response(tx, rx)
     power = (response / e0.unsqueeze(-1)).abs().square()
     center = tx.shape[-1] - 1
@@ -324,11 +280,10 @@ def expected_focusing_error(
 
 
 def doppler_similarity(tx: Tensor, frequencies_hz: Tensor, fs_hz: float) -> Tensor:
-    """Evaluate equation (3) directly, with time origin at sample zero.
+    """Compute the transmit waveform similarity S(f) in Eq. (7).
 
-    Output shape is ``tx.shape[:-1] + (number_of_frequencies,)``.  This is the
-    paper's energy-envelope surrogate, not the actual mismatched ambiguity
-    response.  Frequencies may be supplied as a one-dimensional sequence.
+    The final axis indexes Doppler frequencies. Time starts at sample zero.
+    For the paired receiver's power loss, see target_doppler in scripts/evaluate_pairs.py.
     """
     _sequence(tx, "tx")
     fs_hz = _positive_scalar(fs_hz, "fs_hz")
@@ -344,14 +299,11 @@ def doppler_similarity(tx: Tensor, frequencies_hz: Tensor, fs_hz: float) -> Tens
 
 
 def diversity_penalty(tx_a: Tensor, tx_b: Tensor, mode: str = "symmetric") -> Tensor:
-    """Return normalised zero-delay correlation, with explicit legacy modes.
+    """Compute the squared zero-lag inner product with the selected normalization.
 
-    ``symmetric``: ``|<a,b>|^2 / (Ea*Eb)``.
-    ``legacy_first``: ``|<a,b>|^2 / Ea^2`` (legacy implementation).
-    ``paper_second``: ``|<a,b>|^2 / Eb^2`` (submitted equation (5)).
-
-    Energies are measured after any caller-selected system projection.  Zero
-    energy raises; no epsilon changes the definition or conceals zero outputs.
+    For energies Ea and Eb, the denominator is Ea**2 for legacy_first
+    (Eq. (10), used by SM and VM), Ea*Eb for symmetric, and Eb**2 for
+    paper_second. The mode names are retained for saved configurations.
     """
     _pair(tx_a, tx_b)
     if mode not in ("symmetric", "legacy_first", "paper_second"):
@@ -371,8 +323,7 @@ def diversity_penalty(tx_a: Tensor, tx_b: Tensor, mode: str = "symmetric") -> Te
 def mismatch_efficiency(tx: Tensor, rx: Tensor) -> Tensor:
     """Return SNR efficiency relative to matched filtering in white noise.
 
-    The value is ``|<tx,rx>|^2/(||tx||^2*||rx||^2)``.  The corresponding mismatch
-    loss is ``-10*log10(efficiency)``; an orthogonal pair correctly has infinite
-    loss rather than a hidden numerical floor.
+    The value is ``|<tx,rx>|^2/(||tx||^2*||rx||^2)``.  The mismatch
+    loss is ``-10*log10(efficiency)`` and is infinite for an orthogonal pair.
     """
     return diversity_penalty(tx, rx, mode="symmetric")

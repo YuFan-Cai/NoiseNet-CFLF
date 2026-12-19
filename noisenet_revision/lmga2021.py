@@ -1,8 +1,6 @@
 """Pishrow--Abouei--Ghaferi (2021) Algorithm 1 and Eq. (11).
 
-The continuous-phase LMGA is a genetic Tx design, NOT the legacy directory's
-FCGA/RMLP hybrid. Missing paper settings and pseudocode indexing conventions
-are explicit below. No local gradient refinement is inserted into the GA.
+LMGA evolves continuous transmit phases using genetic updates.
 
 The equal-length (M=L) MMF solves the paper's convex problem with a matrix-free
 Chambolle--Pock solver, not the paper's YALMIP implementation. Independent
@@ -154,7 +152,8 @@ def run_lmga(length: int, config: LMGAConfig | None = None, *, seed: int = 41,
     if callback:
         callback(history[-1].copy())
     probabilities=linear_rank_probabilities(config.keep_count)
-    cdf=np.cumsum(probabilities); cdf[-1]=1.0
+    cdf = np.cumsum(probabilities)
+    cdf[-1]=1.0
     pair_count=(config.population_size-config.keep_count)//2
     mutation_count=math.ceil((config.population_size-1)*length*config.mutation_rate)
     stop="max_generations"
@@ -200,7 +199,8 @@ class SidelobeCorrelationOperator:
     """
     def __init__(self,template: np.ndarray):
         self.u=_vector(template,"template").copy()
-        self.n=len(self.u); self.output_size=2*self.n-1
+        self.n = len(self.u)
+        self.output_size = 2*self.n-1
         self.fft_length=next_fast_len(self.output_size)
         self.spectrum=fft(self.u.conj()[::-1],self.fft_length,workers=1)
         self.norm_upper_bound=float(np.max(np.abs(self.spectrum)))
@@ -217,7 +217,8 @@ class SidelobeCorrelationOperator:
         y=np.asarray(y,dtype=complex)
         if y.shape!=(self.output_size,):
             raise ValueError("adjoint input length mismatch")
-        y=y.copy(); y[self.n-1]=0
+        y = y.copy()
+        y[self.n-1]=0
         return ifft(fft(y,self.fft_length,workers=1)*self.spectrum.conj(),workers=1)[:self.n].copy()
 
 
@@ -280,7 +281,8 @@ def mmf_certificate(tx: np.ndarray,rx: np.ndarray,dual: np.ndarray,delta: float)
     if s.shape!=g.shape:
         raise ValueError("only M=L is implemented")
     energy=float(np.vdot(s,s).real)
-    u=s/np.sqrt(energy); z=g/np.sqrt(energy)
+    u = s/np.sqrt(energy)
+    z = g/np.sqrt(energy)
     norm2=float(np.vdot(u,u).real)
     center=u/norm2
     radius=0.0 if delta==1 else math.sqrt(max(0.0,delta-1/norm2))
@@ -322,7 +324,8 @@ def solve_mmf(tx: np.ndarray,config: MMFConfig | None = None,
         raise TypeError("config must be MMFConfig")
     s=_vector(tx,"tx").copy()
     energy=float(np.vdot(s,s).real)
-    u=s/np.sqrt(energy); norm2=float(np.vdot(u,u).real)
+    u = s/np.sqrt(energy)
+    norm2 = float(np.vdot(u,u).real)
     center=u/norm2
     radius=0.0 if config.delta==1 else math.sqrt(max(0.0,config.delta-1/norm2))
     op=SidelobeCorrelationOperator(u)
@@ -333,9 +336,15 @@ def solve_mmf(tx: np.ndarray,config: MMFConfig | None = None,
         if magnitude>radius:
             perpendicular*=radius/magnitude
         return center+perpendicular
-    z=center.copy(); zbar=z.copy(); y=np.zeros(op.output_size,dtype=complex)
-    average_z=np.zeros_like(z); average_y=np.zeros_like(y)
-    best_z=z.copy(); best_y=y.copy(); best_primal=float(np.abs(op.forward(z)).max()); best_dual=0.0
+    z = center.copy()
+    zbar = z.copy()
+    y = np.zeros(op.output_size,dtype=complex)
+    average_z = np.zeros_like(z)
+    average_y = np.zeros_like(y)
+    best_z = z.copy()
+    best_y = y.copy()
+    best_primal = float(np.abs(op.forward(z)).max())
+    best_dual = 0.0
     history=[]
     def assess(iteration):
         nonlocal best_z,best_y,best_primal,best_dual
@@ -358,9 +367,11 @@ def solve_mmf(tx: np.ndarray,config: MMFConfig | None = None,
             callback(item.copy())
         return best_primal-best_dual
     assess(0)
-    stop="max_iterations"; completed=0
+    stop = "max_iterations"
+    completed = 0
     if config.delta==1:
-        response=op.forward(center); index=int(np.argmax(np.abs(response)))
+        response = op.forward(center)
+        index = int(np.argmax(np.abs(response)))
         best_y[index]=response[index]/abs(response[index]) if response[index]!=0 else 0
         best_z=center
         stop="singleton_constraint"

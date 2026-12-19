@@ -1,8 +1,8 @@
-"""Fixed-input Algorithm1 SINR-CM training; final export contains all NT channels.
+"""Train SINR-CM jointly across all transmit channels using one fixed input.
 
-This runner never trains a single isolated channel, applies FSC, chooses a
-waveform by focusing performance, or claims that channels are independent
-retraining runs. The downstream SISO MF evaluation is a separate adaptation.
+Export every channel at the final update in antenna order. Each channel
+belongs to the same optimization run. Spectral projection and single-channel
+matched-filter evaluation are separate downstream steps.
 """
 from __future__ import annotations
 
@@ -82,14 +82,19 @@ def sources():
 
 
 def write(path, value):
-    path=Path(path);temporary=path.with_suffix(path.suffix+".tmp")
-    temporary.write_text(json.dumps(value,ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
-    os.replace(temporary,path)
+    path = Path(path)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(
+        json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+    )
+    os.replace(temporary, path)
 
 
 def save(path, value):
-    path=Path(path);temporary=path.with_suffix(path.suffix+".tmp")
-    torch.save(value,temporary);os.replace(temporary,path)
+    path = Path(path)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    torch.save(value, temporary)
+    os.replace(temporary, path)
 
 
 def read_checkpoint(path):
@@ -138,183 +143,331 @@ def optimizer_finite(optimizer):
 
 
 def export_checkpoint(checkpoint, output):
-    checkpoint=Path(checkpoint).resolve();output=Path(output).resolve()
-    state=read_checkpoint(checkpoint);cfg=state["config"];hashes=sources()
-    check_checkpoint(state,cfg,hashes)
-    if state["updates"]!=cfg["steps"]:
+    checkpoint = Path(checkpoint).resolve()
+    output = Path(output).resolve()
+    state = read_checkpoint(checkpoint)
+    cfg = state["config"]
+    hashes = sources()
+    check_checkpoint(state, cfg, hashes)
+    if state["updates"] != cfg["steps"]:
         raise ValueError("Only the declared final update may be exported")
     if output.exists():
-        manifest=read(output/"export.json")
-        if manifest["checkpoint_sha256"]!=sha(checkpoint) or manifest["config_sha256"]!=configuration_hash(cfg) or manifest["source_sha256"]!=hashes or manifest["updates"]!=cfg["steps"]:
+        manifest = read(output / "export.json")
+        if (
+            manifest["checkpoint_sha256"] != sha(checkpoint)
+            or manifest["config_sha256"] != configuration_hash(cfg)
+            or manifest["source_sha256"] != hashes
+            or manifest["updates"] != cfg["steps"]
+        ):
             raise ValueError("Existing export conflicts with final checkpoint")
-        for name,digest in manifest["artifacts_sha256"].items():
-            if sha(output/name)!=digest:
+        for name, digest in manifest["artifacts_sha256"].items():
+            if sha(output / name) != digest:
                 raise ValueError("Existing export artifact changed")
         return manifest
-    device=torch.device(cfg["device"])
-    model=core.SINRCMNetwork(core.SINRCMConfig(**cfg["model"])).to(device)
-    model.load_state_dict(state["model"]);model.eval()
-    fixed=state["fixed_input"].to(device)
+    device = torch.device(cfg["device"])
+    model = core.SINRCMNetwork(core.SINRCMConfig(**cfg["model"])).to(device)
+    model.load_state_dict(state["model"])
+    model.eval()
+    fixed = state["fixed_input"].to(device)
     with torch.no_grad():
-        normalized=model(fixed)
-        wave=core.phase_to_waveforms(normalized,model.config)
-    raw=wave.cpu().numpy()
+        normalized = model(fixed)
+        wave = core.phase_to_waveforms(normalized, model.config)
+    raw = wave.cpu().numpy()
     if not np.isfinite(raw).all():
         raise FloatingPointError("Nonfinite export")
-    staging=output.with_name(output.name+".staging-"+uuid.uuid4().hex)
-    staging.mkdir(parents=True,exist_ok=False)
-    np.savez_compressed(staging/"waveforms.npz",raw_tx=raw[0],raw_joint_tx=raw,
-        raw_iq=np.stack([raw[0].real,raw[0].imag],axis=-1),normalized_phase=normalized.cpu().numpy(),
-        normalized_input=state["fixed_input"].numpy(),channel_indices=np.arange(raw.shape[1]),joint_group_indices=np.zeros(raw.shape[1],dtype=np.int64))
-    manifest={"method":"SINR-CM2023 independent Algorithm1 implementation","paper_doi":core.PAPER_DOI,
-       "checkpoint":str(checkpoint),"checkpoint_sha256":sha(checkpoint),"updates":state["updates"],
-       "config":cfg,"config_sha256":configuration_hash(cfg),"source_sha256":hashes,
-       "native_diagnostics":diagnostics(model,fixed),"waveforms":raw.shape[1],"length":raw.shape[2],
-       "joint_groups":1,"input_count":1,"receiver":None,"band_projection":False,"amplitude_rescaling":False,
-       "selection":"All transmit channels from the one fixed-input final joint solution, ordered by antenna index",
-       "independent_model_count":1,"independent_training_replicates":1,
-       "downstream_scope":"Individual-channel SISO MF focus is a task adaptation, not the original joint spatial-MIMO SINR performance",
-       "published_performance_reproduced":False,"artifacts_sha256":{"waveforms.npz":sha(staging/"waveforms.npz")}}
-    write(staging/"export.json",manifest)
-    os.replace(staging,output)
+    staging = output.with_name(output.name + ".staging-" + uuid.uuid4().hex)
+    staging.mkdir(parents=True, exist_ok=False)
+    np.savez_compressed(
+        staging / "waveforms.npz",
+        raw_tx=raw[0],
+        raw_joint_tx=raw,
+        raw_iq=np.stack([raw[0].real, raw[0].imag], axis=-1),
+        normalized_phase=normalized.cpu().numpy(),
+        normalized_input=state["fixed_input"].numpy(),
+        channel_indices=np.arange(raw.shape[1]),
+        joint_group_indices=np.zeros(raw.shape[1], dtype=np.int64),
+    )
+    manifest = {
+        "method": "SINR-CM2023 independent Algorithm1 implementation",
+        "paper_doi": core.PAPER_DOI,
+        "checkpoint": str(checkpoint),
+        "checkpoint_sha256": sha(checkpoint),
+        "updates": state["updates"],
+        "config": cfg,
+        "config_sha256": configuration_hash(cfg),
+        "source_sha256": hashes,
+        "native_diagnostics": diagnostics(model, fixed),
+        "waveforms": raw.shape[1],
+        "length": raw.shape[2],
+        "joint_groups": 1,
+        "input_count": 1,
+        "receiver": None,
+        "band_projection": False,
+        "amplitude_rescaling": False,
+        "selection": "All transmit channels from the one fixed-input final joint solution, ordered by antenna index",
+        "independent_model_count": 1,
+        "independent_training_replicates": 1,
+        "downstream_scope": "SISO matched-filter evaluation scores each channel separately after joint spatial MIMO SINR training.",
+        "published_performance_reproduced": False,
+        "artifacts_sha256": {"waveforms.npz": sha(staging / "waveforms.npz")},
+    }
+    write(staging / "export.json", manifest)
+    os.replace(staging, output)
     return manifest
 
 
-def train(config:TrainConfig,output,*,stop_after=None):
-    output=Path(output).resolve();cfg=config.to_dict();hashes=sources()
+def train(config: TrainConfig, output, *, stop_after=None):
+    output = Path(output).resolve()
+    cfg = config.to_dict()
+    hashes = sources()
     torch.set_num_threads(1)
-    torch.backends.cuda.matmul.allow_tf32=False
-    torch.backends.cudnn.allow_tf32=False
-    torch.backends.cudnn.deterministic=True
-    torch.backends.cudnn.benchmark=False
+    torch.backends.cuda.matmul.allow_tf32 = False
+    torch.backends.cudnn.allow_tf32 = False
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
     torch.use_deterministic_algorithms(True)
-    if config.device=="cuda" and not torch.cuda.is_available():
+    if config.device == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA unavailable; no silent backend change")
-    if stop_after is not None and (not isinstance(stop_after,int) or stop_after<1 or stop_after>config.steps):
+    if stop_after is not None and (
+        not isinstance(stop_after, int) or stop_after < 1 or stop_after > config.steps
+    ):
         raise ValueError("stop_after must be an absolute positive update <= steps")
     if output.exists():
-        if not (output/"config.json").exists() or read(output/"config.json")!=cfg:
+        if not (output / "config.json").exists() or read(output / "config.json") != cfg:
             raise ValueError("Existing run configuration conflict")
-        if read(output/"manifest.json")["source_sha256"]!=hashes:
+        if read(output / "manifest.json")["source_sha256"] != hashes:
             raise ValueError("Existing run source conflict")
-        if (output/"summary.json").exists():
-            summary=read(output/"summary.json")
-            if summary["state"]!="complete" or summary["updates"]!=config.steps or summary["source_sha256"]!=hashes or summary["config_sha256"]!=configuration_hash(cfg):
+        if (output / "summary.json").exists():
+            summary = read(output / "summary.json")
+            if (
+                summary["state"] != "complete"
+                or summary["updates"] != config.steps
+                or summary["source_sha256"] != hashes
+                or summary["config_sha256"] != configuration_hash(cfg)
+            ):
                 raise ValueError("Invalid completed summary")
-            export_checkpoint(output/"final.pt",output/"export")
-            if summary["export_manifest_sha256"]!=sha(output/"export/export.json"):
+            export_checkpoint(output / "final.pt", output / "export")
+            if summary["export_manifest_sha256"] != sha(output / "export/export.json"):
                 raise ValueError("Completed export manifest changed")
             return summary
-        if not (output/"last.pt").exists():
+        if not (output / "last.pt").exists():
             raise RuntimeError("Incomplete initialization: no saved resumable state")
-        state=read_checkpoint(output/"last.pt");check_checkpoint(state,cfg,hashes)
+        state = read_checkpoint(output / "last.pt")
+        check_checkpoint(state, cfg, hashes)
     else:
-        output.mkdir(parents=True,exist_ok=False)
-        write(output/"config.json",cfg)
-        snapshot=output/"source_snapshot";snapshot.mkdir()
+        output.mkdir(parents=True, exist_ok=False)
+        write(output / "config.json", cfg)
+        snapshot = output / "source_snapshot"
+        snapshot.mkdir()
         for path in hashes:
-            (snapshot/Path(path).name).write_bytes(Path(path).read_bytes())
-        write(output/"manifest.json",{"created_utc":datetime.now(timezone.utc).isoformat(),"config_sha256":configuration_hash(cfg),
-            "source_sha256":hashes,"torch_version":torch.__version__,"numpy_version":np.__version__,
-            "python_version":platform.python_version(),"threads":1,"fixed_input_seed":config.input_seed,
-            "scope":"One fixed-input joint MIMO design; all channels exported; no best-checkpoint selection or separate focusing objective."})
-        state=None
+            (snapshot / Path(path).name).write_bytes(Path(path).read_bytes())
+        write(
+            output / "manifest.json",
+            {
+                "created_utc": datetime.now(timezone.utc).isoformat(),
+                "config_sha256": configuration_hash(cfg),
+                "source_sha256": hashes,
+                "torch_version": torch.__version__,
+                "numpy_version": np.__version__,
+                "python_version": platform.python_version(),
+                "threads": 1,
+                "fixed_input_seed": config.input_seed,
+                "scope": "One joint MIMO design uses a fixed input. All channels are exported at the final update.",
+            },
+        )
+        state = None
     torch.manual_seed(config.seed)
-    device=torch.device(config.device)
-    model=core.SINRCMNetwork(core.SINRCMConfig(**config.model)).to(device)
-    optimizer=torch.optim.Adam(model.parameters(),lr=config.learning_rate,betas=tuple(config.adam_betas),eps=config.adam_eps)
-    fixed=core.fixed_input(model.config,config.input_seed).to(device)
-    history=[];updates=0;elapsed=0.
+    device = torch.device(config.device)
+    model = core.SINRCMNetwork(core.SINRCMConfig(**config.model)).to(device)
+    optimizer = torch.optim.Adam(
+        model.parameters(), lr=config.learning_rate, betas=tuple(config.adam_betas), eps=config.adam_eps
+    )
+    fixed = core.fixed_input(model.config, config.input_seed).to(device)
+    history = []
+    updates = 0
+    elapsed = 0.0
     if state is not None:
-        model.load_state_dict(state["model"]);optimizer.load_state_dict(state["optimizer"])
-        if not torch.equal(fixed.cpu(),state["fixed_input"]):
+        model.load_state_dict(state["model"])
+        optimizer.load_state_dict(state["optimizer"])
+        if not torch.equal(fixed.cpu(), state["fixed_input"]):
             raise ValueError("Fixed input provenance mismatch")
-        updates=state["updates"];history=state["history"];elapsed=state["elapsed_seconds"]
+        updates = state["updates"]
+        history = state["history"]
+        elapsed = state["elapsed_seconds"]
         torch.set_rng_state(state["torch_rng_cpu"])
-        if config.device=="cuda":torch.cuda.set_rng_state_all(state["torch_rng_cuda"])
-        steps={int(v["step"]) for v in optimizer.state.values()}
-        if updates and steps!={updates}:
+        if config.device == "cuda":
+            torch.cuda.set_rng_state_all(state["torch_rng_cuda"])
+        steps = {int(v["step"]) for v in optimizer.state.values()}
+        if updates and steps != {updates}:
             raise ValueError("Optimizer update counters conflict")
-    started=time.perf_counter()
+    started = time.perf_counter()
+
     def checkpoint():
-        return {"config":cfg,"config_sha256":configuration_hash(cfg),"source_sha256":hashes,
-           "model":model.state_dict(),"optimizer":optimizer.state_dict(),"fixed_input":fixed.detach().cpu(),
-           "updates":updates,"history":history,"elapsed_seconds":elapsed+time.perf_counter()-started,
-           "torch_rng_cpu":torch.get_rng_state(),"torch_rng_cuda":torch.cuda.get_rng_state_all() if config.device=="cuda" else []}
+        return {
+            "config": cfg,
+            "config_sha256": configuration_hash(cfg),
+            "source_sha256": hashes,
+            "model": model.state_dict(),
+            "optimizer": optimizer.state_dict(),
+            "fixed_input": fixed.detach().cpu(),
+            "updates": updates,
+            "history": history,
+            "elapsed_seconds": elapsed + time.perf_counter() - started,
+            "torch_rng_cpu": torch.get_rng_state(),
+            "torch_rng_cuda": torch.cuda.get_rng_state_all() if config.device == "cuda" else [],
+        }
+
     def log():
-        if history and history[-1]["updates"]==updates:return
-        history.append({"updates":updates,**diagnostics(model,fixed),
-                        "optimizer_moments_finite":optimizer_finite(optimizer)})
-        write(output/"history.json",history)
-        with (output/"history.csv").open("w",encoding="utf-8-sig",newline="") as f:
-            writer=csv.DictWriter(f,fieldnames=list(history[0]));writer.writeheader();writer.writerows(history)
+        if history and history[-1]["updates"] == updates:
+            return
+        history.append(
+            {
+                "updates": updates,
+                **diagnostics(model, fixed),
+                "optimizer_moments_finite": optimizer_finite(optimizer),
+            }
+        )
+        write(output / "history.json", history)
+        with (output / "history.csv").open("w", encoding="utf-8-sig", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=list(history[0]))
+            writer.writeheader()
+            writer.writerows(history)
+
     if state is None:
-        log();save(output/"initial.pt",checkpoint());save(output/"last.pt",checkpoint())
-    target=min(config.steps,stop_after if stop_after is not None else config.steps)
+        log()
+        save(output / "initial.pt", checkpoint())
+        save(output / "last.pt", checkpoint())
+    target = min(config.steps, stop_after if stop_after is not None else config.steps)
     try:
-        while updates<target:
-            model.train();optimizer.zero_grad(set_to_none=True)
-            raw=model.forward_raw(fixed)
-            normalized=core.normalize_phase(raw,model.config.phase_normalization)
-            if model.config.phase_normalization=="minmax_joint" and bool((normalized.amax(-1)==normalized.amin(-1)).any()):
+        while updates < target:
+            model.train()
+            optimizer.zero_grad(set_to_none=True)
+            raw = model.forward_raw(fixed)
+            normalized = core.normalize_phase(raw, model.config.phase_normalization)
+            if model.config.phase_normalization == "minmax_joint" and bool(
+                (normalized.amax(-1) == normalized.amin(-1)).any()
+            ):
                 raise FloatingPointError("Degenerate constant joint phase-normalization span")
-            loss=core.inverse_sinr_loss(core.phase_to_waveforms(normalized,model.config),model.config)
-            if not torch.isfinite(loss):raise FloatingPointError("Nonfinite loss")
+            loss = core.inverse_sinr_loss(core.phase_to_waveforms(normalized, model.config), model.config)
+            if not torch.isfinite(loss):
+                raise FloatingPointError("Nonfinite loss")
             loss.backward()
-            if not bool(torch.stack([torch.isfinite(p.grad).all() for p in model.parameters() if p.grad is not None]).all()):
+            if not bool(
+                torch.stack(
+                    [torch.isfinite(p.grad).all() for p in model.parameters() if p.grad is not None]
+                ).all()
+            ):
                 raise FloatingPointError("Nonfinite gradient")
-            optimizer.step();updates+=1
+            optimizer.step()
+            updates += 1
             if not optimizer_finite(optimizer):
                 raise FloatingPointError("Nonfinite Adam moment state after update")
             if not bool(torch.stack([torch.isfinite(p).all() for p in model.parameters()]).all()):
                 raise FloatingPointError("Nonfinite model parameter after update")
-            if updates%config.history_every==0 or updates==config.steps:
-                log();save(output/"last.pt",checkpoint())
-                write(output/"status.json",{"state":"running","updates":updates,"total_updates":config.steps,
-                    "native_inverse_sinr":history[-1]["inverse_sinr"],"wall_seconds":elapsed+time.perf_counter()-started})
-                print(json.dumps({"updates":updates,"inverse_sinr":history[-1]["inverse_sinr"],"sinr_db":history[-1]["sinr_db"]}),flush=True)
+            if updates % config.history_every == 0 or updates == config.steps:
+                log()
+                save(output / "last.pt", checkpoint())
+                write(
+                    output / "status.json",
+                    {
+                        "state": "running",
+                        "updates": updates,
+                        "total_updates": config.steps,
+                        "native_inverse_sinr": history[-1]["inverse_sinr"],
+                        "wall_seconds": elapsed + time.perf_counter() - started,
+                    },
+                )
+                print(
+                    json.dumps(
+                        {
+                            "updates": updates,
+                            "inverse_sinr": history[-1]["inverse_sinr"],
+                            "sinr_db": history[-1]["sinr_db"],
+                        }
+                    ),
+                    flush=True,
+                )
         # An interruption does not create an off-schedule diagnostic or alter RNG.
-        save(output/"last.pt",checkpoint())
-        if updates<config.steps:
-            write(output/"status.json",{"state":"partial","updates":updates,"total_updates":config.steps})
-            return {"state":"partial","updates":updates}
-        if sources()!=hashes:raise RuntimeError("Source changed during training")
-        if (output/"final.pt").exists():
-            final=read_checkpoint(output/"final.pt");check_checkpoint(final,cfg,hashes)
-            if final["updates"]!=updates or any(not torch.equal(v.cpu(),final["model"][k].cpu()) for k,v in model.state_dict().items()):
+        save(output / "last.pt", checkpoint())
+        if updates < config.steps:
+            write(
+                output / "status.json",
+                {"state": "partial", "updates": updates, "total_updates": config.steps},
+            )
+            return {"state": "partial", "updates": updates}
+        if sources() != hashes:
+            raise RuntimeError("Source changed during training")
+        if (output / "final.pt").exists():
+            final = read_checkpoint(output / "final.pt")
+            check_checkpoint(final, cfg, hashes)
+            if final["updates"] != updates or any(
+                not torch.equal(v.cpu(), final["model"][k].cpu()) for k, v in model.state_dict().items()
+            ):
                 raise ValueError("Final checkpoint conflicts with current last state")
         else:
-            save(output/"final.pt",checkpoint())
-        export=export_checkpoint(output/"final.pt",output/"export")
-        summary={"state":"complete","updates":updates,"source_sha256":hashes,"config_sha256":configuration_hash(cfg),
-            "checkpoint_exported":"final.pt","parameters":sum(p.numel() for p in model.parameters()),
-            "elapsed_seconds":elapsed+time.perf_counter()-started,"native_initial":history[0],"native_final":history[-1],
-            "export_waveforms":model.config.transmit_antennas,"export_groups":1,"independent_training_runs":1,
-            "published_performance_reproduced":False,"export_manifest_sha256":sha(output/"export/export.json"),
-            "FSC_scope":"No native FSC; short FSC uses the same exported joint waveforms with common downstream processing."}
-        write(output/"summary.json",summary);write(output/"status.json",summary)
+            save(output / "final.pt", checkpoint())
+        export = export_checkpoint(output / "final.pt", output / "export")
+        summary = {
+            "state": "complete",
+            "updates": updates,
+            "source_sha256": hashes,
+            "config_sha256": configuration_hash(cfg),
+            "checkpoint_exported": "final.pt",
+            "parameters": sum(p.numel() for p in model.parameters()),
+            "elapsed_seconds": elapsed + time.perf_counter() - started,
+            "native_initial": history[0],
+            "native_final": history[-1],
+            "export_waveforms": model.config.transmit_antennas,
+            "export_groups": 1,
+            "independent_training_runs": 1,
+            "published_performance_reproduced": False,
+            "export_manifest_sha256": sha(output / "export/export.json"),
+            "FSC_scope": "No native FSC; short FSC uses the same exported joint waveforms with common downstream processing.",
+        }
+        write(output / "summary.json", summary)
+        write(output / "status.json", summary)
         return summary
     except Exception as exc:
-        write(output/"failure.json",{"state":"failed","updates":updates,"exception":type(exc).__name__,"message":str(exc),
-            "numerical_failure":isinstance(exc,FloatingPointError),"source_sha256":hashes})
+        write(
+            output / "failure.json",
+            {
+                "state": "failed",
+                "updates": updates,
+                "exception": type(exc).__name__,
+                "message": str(exc),
+                "numerical_failure": isinstance(exc, FloatingPointError),
+                "source_sha256": hashes,
+            },
+        )
         raise
 
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--length",type=int,choices=[16,247,2457],required=True)
-    parser.add_argument("--output",type=Path,required=True)
-    parser.add_argument("--device",choices=["cpu","cuda"],default="cpu")
-    parser.add_argument("--steps",type=int,default=10000)
-    parser.add_argument("--seed",type=int,default=41)
-    parser.add_argument("--history-every",type=int,default=500)
-    parser.add_argument("--stop-after",type=int)
-    parser.add_argument("--phase-normalization",choices=["minmax_joint","modulo_one"],default="minmax_joint")
-    args=parser.parse_args()
-    config=TrainConfig(model=core.SINRCMConfig(length=args.length,phase_normalization=args.phase_normalization).to_dict(),steps=args.steps,seed=args.seed,
-                       input_seed=args.seed,device=args.device,history_every=args.history_every)
-    result=train(config,args.output,stop_after=args.stop_after)
-    print(json.dumps(result,ensure_ascii=False,allow_nan=False))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--length", type=int, choices=[16, 247, 2457], required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    parser.add_argument("--steps", type=int, default=10000)
+    parser.add_argument("--seed", type=int, default=41)
+    parser.add_argument("--history-every", type=int, default=500)
+    parser.add_argument("--stop-after", type=int)
+    parser.add_argument(
+        "--phase-normalization", choices=["minmax_joint", "modulo_one"], default="minmax_joint"
+    )
+    args = parser.parse_args()
+    config = TrainConfig(
+        model=core.SINRCMConfig(
+            length=args.length, phase_normalization=args.phase_normalization
+        ).to_dict(),
+        steps=args.steps,
+        seed=args.seed,
+        input_seed=args.seed,
+        device=args.device,
+        history_every=args.history_every,
+    )
+    result = train(config, args.output, stop_after=args.stop_after)
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False))
 
 
-if __name__=="__main__":main()
+if __name__ == "__main__":
+    main()

@@ -1,12 +1,7 @@
 {
   "schema_version": 1,
-  "purpose": "Core source and paper-config provenance. Archive paths are relative to the private NoiseNet_revision archive, not runtime dependencies.",
+  "purpose": "Source and configuration checksums for the paper experiments and the public implementation. Archive paths identify the original runs.",
   "core_files_preserved_byte_for_byte": {
-    "__init__.py": "0b1f390555e9c898277ce6f775e37ef8be5e210e2eeadf8fe5f66cd1fb94fbd9",
-    "config.py": "0929791f39ef0c255f28c1eadc7713b4ef561951f56c6400ced1f5bff57394dc",
-    "models.py": "11241bd9da4132b68c86ffc800f60a7d32770a4d2863edb2338324acd319a330",
-    "physics.py": "d13e1c0e317deb31c0c7d09ab7bc08fbb3875d145f18f21aaff2147c76c4d9a2",
-    "cli.py": "c29bd000ec67c0cedb12ebef12d35bd3f4d3e927aadd8c7a0b8d2a47c7829baf",
     "evaluation.py": "1559d46c1a44e360e7d89ae4bf06bae61e0e8df560ba9cd07179b7adc08dfc87",
     "metrics.py": "4720f09c0a620920c04aa6dd2b6edadd27f093f04c9a514f58a3965353e64b32",
     "coherence.py": "a05f2d09d7bcaae993ed7fd4bd7011779edc9c22de8b1f986b7e2e190944a3c2",
@@ -315,20 +310,47 @@
     "refined_metrics.py": {
       "source": "scripts/fine32_metrics_core.py",
       "source_sha256": "c3f19c730eb4c2744176054a2c685cbcf56d28281b8b1de2d09b132984f1e74c",
-      "change": "Only center_error import changed to package-relative."
+      "change": "Use a package-relative import and clarify the refined-delay sum in Eq. (12).",
+      "release_sha256": "181a213cc5708c1dbccc4fa55c69171912ba4bea21141941241d689963a11572"
     },
     "noise_expectation.py": {
       "source": "scripts/w07_doppler_metrics.py:center_error",
       "source_sha256": "303c51be8ee7b55caca34d5f952981755478fa5afedcd9ec38b1e9e04744f34e",
-      "change": "center_error function copied verbatim with its numerical imports."
+      "change": "Separate special cases from the scaled Bessel calculation in center_error.",
+      "release_sha256": "9f3fe5305c25206218b35f19a75b82740a1720e71f48abf337bbcc8b32749f9f"
     }
   },
-  "note": "Source hashes refer to the archived experiments. Release hashes refer to the JSON files in this repository. Only descriptions and serialization may differ. Model, data, loss, and optimizer settings are unchanged.",
+  "note": "Source hashes refer to archived files. Release hashes refer to the files in this repository. The paper configurations retain their original model, data, loss and optimizer settings.",
   "core_files_updated_for_release": {
     "training.py": {
       "source_sha256": "0cd410dfcb92a7105c1a5f26b8f1aa8939e0e718d4f0fba93892fd83de21565b",
-      "release_sha256": "4e24955a2b82e3924a9047c25c5940b726bf7c3513cc94f0f8678e64eefd2ae2",
-      "change": "Skip allocation of the unused training frequency grid when the Doppler weight is zero. The active Doppler term, optimization and evaluation are unchanged."
+      "release_sha256": "fb48adca423c5be1648d8cd495de0309f8d79062d750ba27049721bdf8f22abb",
+      "change": "Skip the unused Doppler grid when its weight is zero. Separate runtime setup, metadata, completed-run checks and checkpoint loading."
+    },
+    "__init__.py": {
+      "source_sha256": "0b1f390555e9c898277ce6f775e37ef8be5e210e2eeadf8fe5f66cd1fb94fbd9",
+      "release_sha256": "fe384a53400df15374459926f5f4bcd61b323d7015d8fcc2b4f50107f7e8f0ba",
+      "change": "Package description."
+    },
+    "cli.py": {
+      "source_sha256": "c29bd000ec67c0cedb12ebef12d35bd3f4d3e927aadd8c7a0b8d2a47c7829baf",
+      "release_sha256": "27680d80f9e289081d2f0aad3d437d87879682b713ebcc938bb434f8676a4a84",
+      "change": "Command help."
+    },
+    "models.py": {
+      "source_sha256": "11241bd9da4132b68c86ffc800f60a7d32770a4d2863edb2338324acd319a330",
+      "release_sha256": "e3bb523414ed5d114ec4a2ddf75651b5a5a70cba7406e2285b02be3770e006d2",
+      "change": "Model and ablation comments."
+    },
+    "physics.py": {
+      "source_sha256": "d13e1c0e317deb31c0c7d09ab7bc08fbb3875d145f18f21aaff2147c76c4d9a2",
+      "release_sha256": "a22d2d261c7573ad1371c270a125cc4f11046f936d693ce2c7114ca95dbd1f70",
+      "change": "Align equation references with the final article and share the zero-lag normalization check."
+    },
+    "config.py": {
+      "source_sha256": "0929791f39ef0c255f28c1eadc7713b4ef561951f56c6400ced1f5bff57394dc",
+      "release_sha256": "84a0280a124538df07718563e34321af4866b9d937d03696c8824c2ee667a450",
+      "change": "Use an empty default note for custom experiments. Paper configurations provide their own notes."
     }
   }
 }

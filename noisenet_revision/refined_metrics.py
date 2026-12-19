@@ -1,8 +1,8 @@
-"""Common ideal fine-delay metrics; original N-input noise and fixed target.
+"""Refined-delay focusing and pulse shape on an interpolated correlation grid.
 
-This module never trains, renormalizes Tx, or substitutes a measured channel.
-FFT guards are fixed by native length.  Dq is the raw power-delta sum on the
-declared grid and must not be relabelled as the original discrete Omega.
+Eq. (12) sums power errors over the full grid. The receiver noise has N
+samples before interpolation. Output keys Dq and D32 denote Omega_q and
+Omega_32, respectively.
 """
 from __future__ import annotations
 import os
@@ -31,7 +31,7 @@ def _vectors(tx, rx):
 
 
 def response_spectrum(tx, rx, m=None, reference=None):
-    """Normalized native Fourier spectrum; native zero lag is array index0."""
+    """Normalized correlation spectrum with zero lag at index 0 after the inverse FFT."""
     tx, rx = _vectors(tx, rx)
     m = guard_length(len(tx)) if m is None else int(m)
     if m < 2 * len(tx) - 1:
@@ -86,7 +86,8 @@ def shape_metrics(power, q, fs_hz, *, shifted=False, target_index=None):
     if not shifted:
         power = np.fft.fftshift(power)
     power = power.copy()
-    peak = int(np.argmax(power)); peak_power = float(power[peak])
+    peak = int(np.argmax(power))
+    peak_power = float(power[peak])
     if not np.isfinite(power).all() or peak_power <= 0:
         raise ValueError('Finite positive response required')
     power[power < peak_power * 1e-28] = 0
@@ -125,15 +126,16 @@ def shape_metrics(power, q, fs_hz, *, shifted=False, target_index=None):
 
 def focus_terms(tx, rx, *, q=32, m=None, amplitude_limit=2000., noise_db=NOISE_LEVELS,
                 reference=None, spectrum=None):
-    """Exact full-grid signal sum and noise expectation, using Parseval.
+    """Evaluate Eq. (12) using Parseval's identity and the exact noise expectation.
 
-    Optional fixed reference permits the Doppler case b != 1.  The target is
-    zero lag, never the argmax.  Arbitrary fractional target locations require
-    a separate noise coefficient calculation and are intentionally not guessed.
+    The target stays at zero lag. A fixed zero-Doppler reference lets the
+    target power ratio b vary with the Doppler shift.
     """
     tx, rx = _vectors(tx, rx)
-    n = len(tx); m = guard_length(n) if m is None else int(m)
-    e = np.vdot(rx, tx); e0 = e if reference is None else complex(reference)
+    n = len(tx)
+    m = guard_length(n) if m is None else int(m)
+    e = np.vdot(rx, tx)
+    e0 = e if reference is None else complex(reference)
     p0 = float(abs(e0) ** 2)
     if p0 <= 0:
         raise ValueError('Zero target reference')

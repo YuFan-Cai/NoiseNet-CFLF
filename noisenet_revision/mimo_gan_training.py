@@ -1,9 +1,7 @@
-"""Finite-budget training and traceable exports for the independent MLSP23 GAN.
+"""Train MIMO-GAN with a fixed update budget and export the final generator.
 
-The paper does not specify a total training budget or checkpoint-selection rule.
-Budgets must be supplied explicitly. Diagnostic runs export the final generator;
-the moving adversarial loss is never used to select a purported best checkpoint.
-No NoiseNet objective, receiver optimization, or frequency mask enters training.
+The MLSP 2023 paper leaves the training budget and checkpoint selection
+open. Each configuration sets the number of updates explicitly.
 """
 from dataclasses import asdict, dataclass, field
 import csv
@@ -44,7 +42,7 @@ class TrainConfig:
     rmsprop_momentum: float = 0.0
     rmsprop_centered: bool = False
     deterministic: bool = True
-    note: str = "Independent implementation; no claim of reproduced published performance."
+    note: str = "Independent implementation of MIMO-GAN (MLSP 2023)."
 
     def __post_init__(self):
         MIMOGAN2023Config(**self.model)

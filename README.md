@@ -38,7 +38,7 @@ The script writes both signal banks and `compatibility.json` to `outputs/pretrai
 
 ## Pretrained models
 
-All five 247-sample checkpoints are included in [pretrained/](pretrained/) (19.6 MB total). Each model uses a 245.6 MHz sampling rate. The two FSC models exclude 40–50 MHz and 100–105 MHz on both sides of zero frequency.
+The [five 247-sample checkpoints](pretrained/) cover P, S and SM without stopbands and P and SM with stopbands (19.6 MB total). All use a 245.6 MHz sampling rate. The two FSC models exclude 40–50 MHz and 100–105 MHz on both sides of zero frequency.
 
 | Mode | Purpose | Without stopbands | With stopbands |
 |:---|:---|:---:|:---:|
@@ -71,7 +71,9 @@ The [full-precision results](results/comparison_81_rows_full_precision.csv) cove
 
 ### Doppler tolerance
 
-For 2,457 samples, mode V reduced the worst loss of power at the true target delay from **0.0391 dB** for S to **0.0136 dB** for V. With diversity enabled, the loss fell from **0.0430 dB** for SM to **0.0167 dB** for VM. Both improvements came with higher zero-Doppler focusing error. See [Table III(C)](results/table_III_2457.csv).
+At each of 401 Doppler frequencies, we average the linear power ratios at the true target delay across waveform–receiver pairs. The lowest mean ratio determines the loss in dB.
+
+For 2,457 samples, the loss fell from **0.0391 dB** for S to **0.0136 dB** for V. With diversity enabled, the loss fell from **0.0430 dB** for SM to **0.0167 dB** for VM. Both improvements came with higher zero-Doppler focusing error. See [Table III(C)](results/table_III_2457.csv).
 
 <p align="center">
   <img src="docs/figures/doppler_maps.png" width="650" alt="Delay–Doppler power maps for LFM, P, S and V. The LFM ridge shifts in delay. Mode V retains more power near zero delay than S.">

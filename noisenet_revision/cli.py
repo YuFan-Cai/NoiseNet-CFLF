@@ -7,7 +7,7 @@ from .training import train, write_json
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Reproducible NoiseNet revision experiments")
+    parser = argparse.ArgumentParser(description="Train and evaluate NoiseNet waveform–receiver pairs.")
     sub = parser.add_subparsers(dest="command", required=True)
     one = sub.add_parser("train")
     one.add_argument("config")

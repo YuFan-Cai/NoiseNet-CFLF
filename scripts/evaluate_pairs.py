@@ -1,8 +1,7 @@
-"""Portable evaluation of already constrained waveform/receiver pairs.
+"""Evaluate constrained waveform–receiver pairs on the refined delay grid.
 
-The input is an NPZ containing tx/rx (or x/g), shaped (J,N) or (B,J,N).
-No training, amplitude scaling, spectral projection, or receiver refitting is
-performed. The numerical fine-delay kernel is the archived paper kernel.
+Pass an NPZ with tx/rx (or x/g) arrays of shape (J, N) or (B, J, N).
+The evaluator uses the supplied amplitudes and receivers unchanged.
 """
 from __future__ import annotations
 
@@ -42,7 +41,7 @@ def load_pairs(path):
 
 
 def maximum_group(matrix, threshold_db=-13.26):
-    """Exact clique search; require BOTH directed power ratios < threshold."""
+    """Find the largest group passing the threshold in both directions (Eq. (14))."""
     matrix = np.asarray(matrix, dtype=float)
     count = len(matrix)
     if matrix.shape != (count, count) or not np.isfinite(matrix).all():
@@ -61,7 +60,7 @@ def maximum_group(matrix, threshold_db=-13.26):
 
 
 def directed_cross_peaks(tx, rx, q=32):
-    """Rows receive, columns interfere; normalize by row's OWN target power."""
+    """Entry [i, j] is the peak from waveform j relative to receiver i's target power."""
     count, length = tx.shape
     result = np.empty((count, count), dtype=float)
     guard = fine.guard_length(length)
@@ -109,6 +108,7 @@ def compatible_groups(tx, rx, *, policy, q=32, candidates=10, batches=5,
 
 
 def target_doppler(tx, rx, fs_hz, frequencies):
+    """Average linear power ratios across pairs before taking the worst loss (Eq. (13))."""
     phase = np.exp(2j * np.pi * frequencies[:, None] * np.arange(tx.shape[-1])[None, :] / fs_hz)
     own = np.sum(tx * rx.conj(), axis=-1)
     ratios = np.abs((tx * rx.conj()) @ phase.T / own[:, None]) ** 2

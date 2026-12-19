@@ -1,13 +1,9 @@
-"""Independent implementation of Zheng et al., Remote Sensing 15:2747 (2023).
+"""Spatial MIMO SINR design from Zheng et al., Remote Sensing 15:2747 (2023).
 
-The primary objective follows Algorithm 1 / Eq.27--40 literally: transmit
-channels are summed coherently, and the two multipath terms in Eq.28 are added
-before power is measured. Eq.20 instead sums their separate powers and uses a
-Hermitian steering vector; that inconsistent printed formulation is exposed as
-a diagnostic only, never silently substituted for the algorithm's loss.
-
-This is a spatial MIMO SINR design, not an autocorrelation/focusing objective.
-No frequency mask, receive-filter design, or NoiseNet loss appears here.
+Training follows Algorithm 1 (Eqs. 27-40). Transmit channels sum coherently,
+and the two multipath terms in Eq. 28 combine before computing power.
+Eq. 20 uses a Hermitian steering vector and sums the paths' separate powers.
+We report that formulation as a diagnostic only.
 """
 from dataclasses import asdict, dataclass
 import math
@@ -63,11 +59,10 @@ class SINRCMConfig:
 
 
 class ResidualBlock(nn.Module):
-    """Two stated FC layers plus the dimension-matching residual projection.
+    """Two linear layers with an optional projection on the residual path.
 
-    Hidden activations are not specified in Sec.3.2.2 or Figure2. None are
-    invented here. The phase-to-complex map makes the optimization nonlinear.
-    This declared choice does not establish the authors' unpublished code.
+    Section 3.2.2 and Fig. 2 leave hidden activations unspecified. This block
+    uses none. The phase-to-complex mapping supplies the nonlinearity.
     """
     def __init__(self, input_size, hidden_size, output_size, *, projection=False):
         super().__init__()
@@ -101,15 +96,12 @@ class SINRCMNetwork(nn.Module):
 
 
 def normalize_phase(values, mode="minmax_joint"):
-    """Explicit completion of the paper's unspecified [0,1] normalizer.
+    """Map each joint NT*L phase vector to [0, 1] across all antennas.
 
-    Min-max is per full NT*L joint vector, not separately by antenna. Dividing
-    by the maximum magnitude first is algebraically the same affine min-max
-    map, while avoiding overflow in max-min for finite extreme float values.
-    No trainable/selected scale, clipping, LR change, or focusing loss is added.
-    A constant vector maps to 0.5 with zero gradient; the runner diagnoses that
-    degenerate span rather than silently treating it as a successful optimum.
-    Modulo is retained solely for reproducible earlier-implementation diagnosis.
+    Scaling by the maximum magnitude before min-max normalization avoids
+    overflow in the span calculation. A constant vector maps to 0.5 with
+    zero gradient, and the training loop rejects this degenerate case.
+    The optional modulo_one diagnostic wraps each value independently.
     """
     if not values.is_floating_point() or not bool(torch.isfinite(values).all()):
         raise FloatingPointError("Phase normalization requires finite real values")

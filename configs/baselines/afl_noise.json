@@ -108,18 +108,17 @@
         "stopbands_hz": []
       }
     ],
-    "receiver": "Matched to the final postprocessed Tx; no jointly learned receive vector",
-    "FSC": "Evaluation-only W01 native-order projection and final peak normalization; reuse the same 247 export",
-    "scope": "Common physical conditions and a fixed adapted budget, not original paper numerical reproduction or equal compute"
+    "receiver": "Matched to the final transmit waveform.",
+    "FSC": "Apply the spectral mask and peak normalization to the same 247-sample export at evaluation.",
+    "scope": "Shared physical settings and a fixed update budget."
   },
-  "selection": "Minimum fixed-32-input mean legacy range-only score in eval mode at step 0, step 1, every 500 and final. Preserve the supplied code's selection quantity; the paper does not specify this checkpoint rule. Export best.pt; keep final.pt separately.",
+  "selection": "Select best.pt by the lowest mean range-only score on 32 fixed inputs at steps 0, 1, every 500 updates and the final step. Retain final.pt separately.",
   "declared_changes": [
-    "Paper Eq. (3) phase coefficient 1 replaces the supplied training code's coefficient 0.2.",
-    "Separate independent one-token calls, modern encoder compatibility, out-of-place complex dropout and dimension-safe normalization.",
-    "Keep supplied sequential complex-layer affine convention; do not silently redesign the architecture.",
-    "Training, validation, export RNG streams are separate and saved inputs provide provenance.",
-    "Correct best-object export/eval mode; no integer I/Q quantization or incorrect shifted-bin masking.",
-    "No GPU execution is performed by preparing this plan or running the CPU unit tests."
+    "Set the phase coefficient to 1 as in Eq. (3) of the AFL-Noise paper. The supplied code used 0.2.",
+    "Use independent single-token calls, out-of-place complex dropout and dimension-safe normalization.",
+    "Keep the sequential complex affine layers.",
+    "Use separate random streams for training, validation and export.",
+    "Export the selected model in evaluation mode with floating-point I/Q samples."
   ],
-  "extension_note": "Before formal training, use 1000 fixed new inputs for population evaluation, consistent with GAN exports. This is not 1000 independent training runs or certified usable waveforms. Core objective/architecture/optimizer unchanged."
+  "extension_note": "Evaluate 1000 held-out inputs from the same trained model."
 }
