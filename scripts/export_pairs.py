@@ -12,7 +12,7 @@ from noisenet_revision.models import make_model
 from noisenet_revision.physics import system_mask, constrain_pair
 
 
-def main():
+def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("config", type=Path)
     p.add_argument("checkpoint", type=Path)
@@ -23,43 +23,60 @@ def main():
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--independent-input-seeds", action="store_true",
                    help="Use seed, seed+1, ... with one CPU input per seed (paper multi-output candidate protocol).")
-    a = p.parse_args()
-    if min(a.count, a.batch_size) < 1:
-        p.error("Positive count and batch size required.")
-    if a.output.resolve() in [a.config.resolve(), a.checkpoint.resolve()]:
-        p.error("Output must not overwrite config or checkpoint.")
-    c = Experiment.load(a.config)
+    a = p.parse_args(argv)
+    try:
+        export_pairs(a.config, a.checkpoint, a.output, device=a.device, count=a.count,
+                     latent_seed=a.latent_seed, batch_size=a.batch_size,
+                     independent_input_seeds=a.independent_input_seeds)
+    except ValueError as exc:
+        p.error(str(exc))
+
+
+def export_pairs(config: Path, checkpoint: Path, output: Path, *, device="cpu",
+                 count=1001, latent_seed=270041, batch_size=8,
+                 independent_input_seeds=False):
+    """Save constrained transmit and receive pairs, preserving their row order."""
+    if min(count, batch_size) < 1:
+        raise ValueError("Positive count and batch size required.")
+    if output.resolve() in [config.resolve(), checkpoint.resolve()]:
+        raise ValueError("Output must not overwrite config or checkpoint.")
+    c = Experiment.load(config)
     if c.architecture == "direct":
-        p.error("This generator exporter is for NoiseNet; direct training already exports its complete finite bank.")
-    if a.independent_input_seeds and a.device != "cpu":
-        p.error("The declared independent-input-seed protocol uses CPU generation.")
+        raise ValueError("Direct training already exports its complete finite bank.")
+    if independent_input_seeds and device != "cpu":
+        raise ValueError("The independent-input-seed protocol uses CPU generation.")
     torch.set_num_threads(c.cpu_threads)
     torch.backends.cuda.matmul.allow_tf32 = False
     torch.backends.cudnn.allow_tf32 = False
-    device = torch.device(a.device)
-    state = torch.load(a.checkpoint, map_location=device, weights_only=True)
+    device = torch.device(device)
+    state = torch.load(checkpoint, map_location=device, weights_only=True)
+    # Stopband masks are applied outside the network. Models from different
+    # spectral cases can have identical tensor shapes, so check the config too.
+    expected = state.get("release_config_sha256")
+    if expected is not None and c.fingerprint() != expected:
+        raise ValueError("Checkpoint/config mismatch. Use the corresponding JSON from configs/paper/.")
     model = make_model(c).to(device)
     model.load_state_dict(state["model"])
     model.eval()
     mask = system_mask(c.length, c.fs_hz, c.stopbands_hz, device=device)
     xs, gs = [], []
-    generator = torch.Generator(device=device).manual_seed(a.latent_seed)
+    generator = torch.Generator(device=device).manual_seed(latent_seed)
     with torch.no_grad():
-        step = 1 if a.independent_input_seeds else a.batch_size
-        for start in range(0, a.count, step):
-            count = min(step, a.count-start)
-            if a.independent_input_seeds:
-                generator = torch.Generator(device="cpu").manual_seed(a.latent_seed+start)
-            latent = torch.randn(count, c.length, generator=generator, device=device)
+        step = 1 if independent_input_seeds else batch_size
+        for start in range(0, count, step):
+            n = min(step, count-start)
+            if independent_input_seeds:
+                generator = torch.Generator(device="cpu").manual_seed(latent_seed+start)
+            latent = torch.randn(n, c.length, generator=generator, device=device)
             x, g = constrain_pair(*model(latent), mask, c.amplitude_limit, c.receive_bandlimited)
             xs.append(x.cpu().numpy()); gs.append(g.cpu().numpy())
-    a.output.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(a.output, tx=np.concatenate(xs), rx=np.concatenate(gs),
+    output.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(output, tx=np.concatenate(xs), rx=np.concatenate(gs),
                         mask=mask.cpu().numpy(), fs_hz=c.fs_hz, amplitude_limit=c.amplitude_limit,
-                        training_seed=c.seed, latent_seed=a.latent_seed,
-                        independent_input_seeds=a.independent_input_seeds,
-                        generation_batch_size=step, generation_device=a.device)
-    print(f"Exported {a.count} paired outputs to {a.output}")
+                        training_seed=c.seed, latent_seed=latent_seed,
+                        independent_input_seeds=independent_input_seeds,
+                        generation_batch_size=step, generation_device=str(device))
+    print(f"Exported {count} paired outputs to {output}")
 
 
 if __name__ == "__main__":

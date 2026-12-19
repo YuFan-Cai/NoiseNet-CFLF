@@ -1,2 +1,4 @@
 # Keep file bytes stable across platforms for the recorded SHA-256 checks.
 * -text
+*.pt binary
+*.png binary

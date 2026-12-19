@@ -1,0 +1,42 @@
+{
+  "247_P": {
+    "config": "configs/paper/247_P.json",
+    "checkpoint": "pretrained/247_P.pt",
+    "sha256": "a8447af697361596f424655e9055bb5a82d45d019397f117b2e81816c1c10ac9",
+    "bytes": 3923872,
+    "selected_step": 3500,
+    "archive_checkpoint_sha256": "78fbc6d787ef70a68fcc058014c2c4b96f0ea7698a07d85824376e679c0f5948"
+  },
+  "247_S": {
+    "config": "configs/paper/247_S.json",
+    "checkpoint": "pretrained/247_S.pt",
+    "sha256": "e1c74f5805cfadb93771e1dbbab0e9140a22e1ccb3824284fae9f1c7cc9e2991",
+    "bytes": 3923872,
+    "selected_step": 9000,
+    "archive_checkpoint_sha256": "8aacb7350dd3c4519b7785e1e39b37710d471a83a7212d91c985faa9b415b5ea"
+  },
+  "247_SM": {
+    "config": "configs/paper/247_SM.json",
+    "checkpoint": "pretrained/247_SM.pt",
+    "sha256": "985345af897e64f9008cf12c6692941dbf2e91e448909932860f0c5b5b096bb5",
+    "bytes": 3923872,
+    "selected_step": 7000,
+    "archive_checkpoint_sha256": "13daca6f5cb1b95542d1239f02031e117191f1ae1cffbe544d06c113fa1a0d45"
+  },
+  "247_FSC_P": {
+    "config": "configs/paper/247_FSC_P.json",
+    "checkpoint": "pretrained/247_FSC_P.pt",
+    "sha256": "cbbcda7637b3d0c396a5cb7d900a562a45296211fc76d13210999e6179c8b278",
+    "bytes": 3923872,
+    "selected_step": 10000,
+    "archive_checkpoint_sha256": "6836c8bb3635e9f9c571c772c23861e75ee15e11dce19d50d9b6d6ded5e45916"
+  },
+  "247_FSC_SM": {
+    "config": "configs/paper/247_FSC_SM.json",
+    "checkpoint": "pretrained/247_FSC_SM.pt",
+    "sha256": "f2b5706bb7cac528ab199f4aa9ab07d2d91499c8bbcc01651f507b853134b3c1",
+    "bytes": 3923872,
+    "selected_step": 4000,
+    "archive_checkpoint_sha256": "9144aaaadd8e45524217ada6fcdf1996e3963101a3fa91e1e20b55b4dc5e1d84"
+  }
+}

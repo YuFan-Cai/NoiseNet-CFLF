@@ -39,3 +39,10 @@ datasets/
 *.p12
 .DS_Store
 Thumbs.db
+
+# Only the five published inference checkpoints belong in this directory.
+!/pretrained/247_P.pt
+!/pretrained/247_S.pt
+!/pretrained/247_SM.pt
+!/pretrained/247_FSC_P.pt
+!/pretrained/247_FSC_SM.pt

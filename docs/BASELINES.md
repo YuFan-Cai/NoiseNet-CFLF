@@ -125,11 +125,11 @@ Projection is postprocessing and does not rerun a baseline optimizer. Native
 export arrays must have shape `[waveforms, samples]`; multidimensional joint
 banks require an explicitly selected bank instead of silent flattening.
 
-Training from scratch needs no supplied weights. Evaluation of the exact
-reported trained realization requires its checkpoint or exported waveform bank
-with the retained input seeds. Those large artifacts are not part of this code
-package. Fresh training is not expected to recreate every GPU floating-point
-trajectory across platforms.
+The external baselines train from scratch. Replaying an exact external
+training run requires its checkpoint or exported waveform bank and input
+seeds. This release includes [five NoiseNet models](../pretrained/README.md)
+and the reported external comparison tables. Fresh training can give slightly
+different results across GPU and software versions.
 
 ## Verification
 

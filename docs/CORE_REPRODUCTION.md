@@ -71,24 +71,30 @@ to replace the verified main configurations.
 
 ## Load weights and regenerate associated pairs
 
-The generator returns both the transmit waveform and its associated receiver.
-The exporter applies exactly the model's configured final projection and
-normalization. Weights are kept separately; they are not included in
-the source tree. A 2457-sample model has approximately 96.6 million parameters
-and a checkpoint of about 386.5 MB.
+The [five pretrained 247-sample models](../pretrained/README.md) can be
+used immediately. Run `python scripts/demo_pretrained.py` for the two SM
+separation cases. Each inference file contains the original model tensors
+and a configuration fingerprint. Its release hash differs from the archived
+training checkpoint hash in `core_config_provenance.json`. The
+[manifest](../pretrained/manifest.json) lists both hashes.
+
+The commands below use the supplied SM weights. To evaluate a model that you
+trained yourself, substitute `outputs/247_SM/best.pt` for `pretrained/247_SM.pt`
+and use the configuration from your run. Each 2457-sample model has about
+96.6 million parameters and requires approximately 386.5 MB for its weights.
 
 For the paper focusing population, use 1001 outputs from the CUDA latent
 stream seeded with 270041, in batches of eight:
 
 ```powershell
-python scripts/export_pairs.py configs/paper/247_SM.json outputs/247_SM/best.pt outputs/247_SM/focus_pairs.npz --device cuda --count 1001 --latent-seed 270041 --batch-size 8
+python scripts/export_pairs.py configs/paper/247_SM.json pretrained/247_SM.pt outputs/247_SM/focus_pairs.npz --device cuda --count 1001 --latent-seed 270041 --batch-size 8
 ```
 
 For a predetermined five-batch candidate population from one SM/VM model,
 generate one CPU input from each of seeds 810000 through 810049:
 
 ```powershell
-python scripts/export_pairs.py configs/paper/247_SM.json outputs/247_SM/best.pt outputs/247_SM/candidates.npz --device cpu --count 50 --latent-seed 810000 --independent-input-seeds
+python scripts/export_pairs.py configs/paper/247_SM.json pretrained/247_SM.pt outputs/247_SM/candidates.npz --device cpu --count 50 --latent-seed 810000 --independent-input-seeds
 ```
 
 Preserving the input seed, device and generation batch shape matters when
