@@ -1,0 +1,5 @@
+# Install torch==2.6.0 separately using the appropriate CPU/CUDA wheel.
+numpy==1.26.4
+scipy==1.14.1
+matplotlib==3.9.4
+pytest==8.3.5

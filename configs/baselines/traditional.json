@@ -1,0 +1,100 @@
+{
+  "fs_hz": 245600000,
+  "amplitude_limit": 2000,
+  "seed": 41,
+  "noise_db": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30
+  ],
+  "native_lengths": [
+    247,
+    2457
+  ],
+  "conditions": [
+    {
+      "case": "short",
+      "length": 247,
+      "stopbands_hz": []
+    },
+    {
+      "case": "long",
+      "length": 2457,
+      "stopbands_hz": []
+    },
+    {
+      "case": "short_fsc",
+      "length": 247,
+      "stopbands_hz": [
+        [
+          40000000,
+          50000000
+        ],
+        [
+          100000000,
+          105000000
+        ]
+      ]
+    }
+  ],
+  "optimizer_config": {
+    "max_iterations": 10000,
+    "relative_isl_tolerance": 1e-08,
+    "patience": 5,
+    "lbfgs_memory": 3
+  },
+  "lfm_bandwidth_hz": 122800000,
+  "fmeth": {
+    "iterations": 2000,
+    "negative_psd_policy": "clip0"
+  },
+  "lmga": {
+    "population_size": 64,
+    "keep_count": 32,
+    "mutation_rate": 0.01,
+    "max_generations": 10000,
+    "stopping_epsilon": 1e-08,
+    "selection": "linear_rank_roulette",
+    "initial_log2_p": 1
+  },
+  "mmf": {
+    "delta": 1.202264434617413,
+    "max_iterations": 20000,
+    "check_every": 100,
+    "absolute_gap_tolerance": 1e-05,
+    "step_fraction": 0.99
+  },
+  "admm": {
+    "iterations": 10000,
+    "rho": 0.1,
+    "history_every": 100
+  }
+}

@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "method": "AFL-Noise, paper Eq. (7) with the supplied CTF implementation repaired",
+  "original_paper": {
+    "authors": [
+      "KeDi Chen",
+      "Josaphat Tetuko Sri Sumantyo",
+      "YuFan Cai"
+    ],
+    "conference": "JSPRS 2023 Spring",
+    "pages": "85-88",
+    "fs_hz": 200000000.0,
+    "length": 2001,
+    "duration_s": 1e-05,
+    "input_bandwidth_hz": 100000000.0,
+    "steps": 100000,
+    "optimizer": "Adam",
+    "learning_rate": 0.0001,
+    "alpha": 1.0,
+    "loss": "Eq. (7); full aperiodic correlation POWER plus magnitude of FFT of time-domain power",
+    "architecture_scope": "Table 1 specifies three operational layers plus linear head; CTF is described, but exact token layout and several numerical layer details are not specified. The supplied one-token implementation is retained explicitly."
+  },
+  "common_training": {
+    "fs_hz": 245600000.0,
+    "seed": 41,
+    "steps": 10000,
+    "batch_size": 1,
+    "learning_rate": 0.0001,
+    "alpha": 1.0,
+    "input_bandwidth_hz": 100000000.0,
+    "rayleigh_scale": 0.5,
+    "phase_coefficient": 1.0,
+    "validation_count": 32,
+    "validation_seed": 570041,
+    "validation_every": 500,
+    "export_count": 1000,
+    "export_seed": 670041
+  },
+  "length_configs": {
+    "247": {
+      "length": 247,
+      "nominal_duration_s": 1e-06
+    },
+    "2457": {
+      "length": 2457,
+      "nominal_duration_s": 1e-05
+    }
+  },
+  "native_training_runs": 2,
+  "common_evaluation": {
+    "amplitude_limit": 2000.0,
+    "noise_db": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30
+    ],
+    "cases": [
+      {
+        "case": "short",
+        "length": 247,
+        "stopbands_hz": []
+      },
+      {
+        "case": "short_fsc",
+        "length": 247,
+        "stopbands_hz": [
+          [
+            40000000.0,
+            50000000.0
+          ],
+          [
+            100000000.0,
+            105000000.0
+          ]
+        ]
+      },
+      {
+        "case": "long",
+        "length": 2457,
+        "stopbands_hz": []
+      }
+    ],
+    "receiver": "Matched to the final postprocessed Tx; no jointly learned receive vector",
+    "FSC": "Evaluation-only W01 native-order projection and final peak normalization; reuse the same 247 export",
+    "scope": "Common physical conditions and a fixed adapted budget, not original paper numerical reproduction or equal compute"
+  },
+  "selection": "Minimum fixed-32-input mean legacy range-only score in eval mode at step 0, step 1, every 500 and final. Preserve the supplied code's selection quantity; the paper does not specify this checkpoint rule. Export best.pt; keep final.pt separately.",
+  "declared_changes": [
+    "Paper Eq. (3) phase coefficient 1 replaces the supplied training code's coefficient 0.2.",
+    "Separate independent one-token calls, modern encoder compatibility, out-of-place complex dropout and dimension-safe normalization.",
+    "Keep supplied sequential complex-layer affine convention; do not silently redesign the architecture.",
+    "Training, validation, export RNG streams are separate and saved inputs provide provenance.",
+    "Correct best-object export/eval mode; no integer I/Q quantization or incorrect shifted-bin masking.",
+    "No GPU execution is performed by preparing this plan or running the CPU unit tests."
+  ],
+  "extension_note": "Before formal training, use 1000 fixed new inputs for population evaluation, consistent with GAN exports. This is not 1000 independent training runs or certified usable waveforms. Core objective/architecture/optimizer unchanged."
+}
