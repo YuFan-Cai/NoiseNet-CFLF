@@ -2,7 +2,7 @@
 
 **Waveform Generation for Improved Range Focusing in Pulsed Noise Radar**
 
-Accepted for publication in *IEEE Access*
+Accepted for publication in *IEEE Access* · [DOI 10.1109/ACCESS.2026.3766689](https://doi.org/10.1109/ACCESS.2026.3766689)
 
 [Quick start](#quick-start) · [Pretrained models](#pretrained-models) · [Results](#selected-results) · [Reproduction guide](docs/CORE_REPRODUCTION.md) · [Citation](#citation)
 
@@ -106,7 +106,7 @@ Use `scripts/evaluate_pairs.py` for the paper's 32-fold refined delay grid. The 
 
 ## Citation
 
-YuFan Cai, Jing-Yuan Wang, Yuki Yoshimoto, YuCheng Huang, Nur Mohammad Farda, and Josaphat Tetuko Sri Sumantyo, “NoiseNet-CFLF: Waveform Generation for Improved Range Focusing in Pulsed Noise Radar,” accepted for publication in *IEEE Access*.
+YuFan Cai, Jing-Yuan Wang, Yuki Yoshimoto, YuCheng Huang, Nur Mohammad Farda, and Josaphat Tetuko Sri Sumantyo, “NoiseNet-CFLF: Waveform Generation for Improved Range Focusing in Pulsed Noise Radar,” accepted for publication in *IEEE Access*, doi: [10.1109/ACCESS.2026.3766689](https://doi.org/10.1109/ACCESS.2026.3766689).
 
 ```bibtex
 @article{cai_noisenet_cflf,
@@ -114,6 +114,7 @@ YuFan Cai, Jing-Yuan Wang, Yuki Yoshimoto, YuCheng Huang, Nur Mohammad Farda, an
              Huang, YuCheng and Farda, Nur Mohammad and Sumantyo, Josaphat Tetuko Sri},
   title   = {{NoiseNet-CFLF}: Waveform Generation for Improved Range Focusing in Pulsed Noise Radar},
   journal = {IEEE Access},
+  doi     = {10.1109/ACCESS.2026.3766689},
   note    = {Accepted for publication}
 }
 ```
