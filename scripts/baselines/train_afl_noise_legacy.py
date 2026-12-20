@@ -4,7 +4,7 @@ import argparse
 import gc
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import shutil
 import sys
 import time
@@ -59,7 +59,7 @@ def export_checkpoint(checkpoint_path, output, count, seed, device='cpu'):
     if output.exists():
         raise FileExistsError(f'Refusing to overwrite {output}')
     before = sha(checkpoint_path)
-    saved = torch.load(checkpoint_path, map_location='cpu', weights_only=False)
+    saved = torch.load(checkpoint_path, map_location='cpu', weights_only=True)
     config = saved['config']
     model = afl.AFLNoiseLegacy(config['length'])
     model.load_state_dict(saved['model_state'], strict=True)
@@ -77,13 +77,18 @@ def export_checkpoint(checkpoint_path, output, count, seed, device='cpu'):
         raise RuntimeError('Export contains a nonfinite or zero waveform')
     np.savez_compressed(output / 'native.npz', raw_tx=raw, native_input=bank,
                         source_indices=np.arange(count))
+    # Older checkpoints recorded full source paths, including Windows paths.
+    training_sources = {
+        (key if PureWindowsPath(key).name == key else f'{i:02d}_{PureWindowsPath(key).name}'): digest
+        for i, (key, digest) in enumerate(saved['source_sha256'].items())
+    }
     manifest = {'state': 'complete', 'method': 'AFL-Noise Eq7 / supplied CTF repair',
-        'checkpoint': str(checkpoint_path), 'checkpoint_sha256': before,
+        'checkpoint': checkpoint_path.name, 'checkpoint_sha256': before,
         'checkpoint_step': saved['step'], 'config': config, 'count': count,
         'input_seed': seed, 'device': str(device), 'eval_mode': True,
         'native_receiver': None, 'band_projection': False, 'peak_rescaling': False,
-        'training_source_sha256': saved['source_sha256'],
-        'export_source_sha256': {str(Path(__file__).resolve()): sha(__file__), str(Path(afl.__file__).resolve()): sha(afl.__file__)},
+        'training_source_sha256': training_sources,
+        'export_source_sha256': {Path(p).name: sha(p) for p in (__file__, afl.__file__)},
         'native_sha256': sha(output / 'native.npz'), 'seconds': time.perf_counter() - started}
     if sha(checkpoint_path) != before:
         raise RuntimeError('Checkpoint changed during export')
@@ -99,12 +104,14 @@ def train(config, output, device='cpu', extra_sources=()):
         raise ValueError('The frozen supplied-code training protocol has batch_size=1')
     if config['steps'] < 1 or config['validation_count'] < 1 or config['validation_every'] < 1:
         raise ValueError('Invalid training/validation count')
-    sources = {str(Path(p).resolve()): sha(p) for p in [__file__, afl.__file__, *extra_sources]}
+    paths = {f'{i:02d}_{Path(p).name}': Path(p).resolve()
+             for i, p in enumerate((__file__, afl.__file__, *extra_sources))}
+    sources = {name: sha(path) for name, path in paths.items()}
     output.mkdir(parents=True, exist_ok=False)
     snapshot = output / 'source_snapshot'
     snapshot.mkdir()
-    for j, p in enumerate(sources):
-        shutil.copyfile(p, snapshot / f'{j:02d}_{Path(p).name}')
+    for name, path in paths.items():
+        shutil.copyfile(path, snapshot / name)
     write(output / 'config.json', config)
     write(output / 'provenance.json', {'source_sha256': sources, 'device': str(device),
         'torch': torch.__version__, 'numpy': np.__version__, 'python': sys.version,
@@ -161,7 +168,7 @@ def train(config, output, device='cpu', extra_sources=()):
     if str(device).startswith('cuda'):
         torch.cuda.empty_cache()
     export = export_checkpoint(output / 'best.pt', output / 'export_best', config['export_count'], config['export_seed'], device)
-    if any(sha(p) != h for p, h in sources.items()):
+    if any(sha(paths[name]) != h for name, h in sources.items()):
         raise RuntimeError('Source changed during run')
     summary = {'state': 'complete', 'best_step': best_step, 'steps': config['steps'],
                'best_range_score': best, 'final_validation': validation_row,
@@ -197,7 +204,7 @@ def main():
             p.error('--length is required for training')
         config = {**plan['common_training'], **plan['length_configs'][str(a.length)]}
         result = train(config, a.output, a.device, [a.plan])
-    print(json.dumps({'state': result['state'], 'output': str(a.output.resolve())}), flush=True)
+    print(json.dumps({'state': result['state'], 'output': a.output.name}), flush=True)
 
 
 if __name__ == '__main__':

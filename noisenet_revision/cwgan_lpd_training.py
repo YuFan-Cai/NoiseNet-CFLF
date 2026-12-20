@@ -173,7 +173,7 @@ def export_checkpoint(checkpoint, output, *, count=1000, seed=370041, batch_size
     output = Path(output)
     if output.exists():
         raise FileExistsError(output)
-    state = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    state = torch.load(checkpoint, map_location="cpu", weights_only=True)
     if state["source_hashes"] != sources():
         raise RuntimeError("Checkpoint training source does not match current source")
     model = CWGANConfig(**state["config"]["model"])
@@ -184,7 +184,7 @@ def export_checkpoint(checkpoint, output, *, count=1000, seed=370041, batch_size
     elapsed = time.perf_counter()-started
     output.mkdir(parents=True)
     np.savez_compressed(output/"waveforms.npz", **arrays)
-    metadata = {"method":"P4-conditioned CWGAN-GP independent adaptation", "checkpoint":str(Path(checkpoint).resolve()),
+    metadata = {"method":"P4-conditioned CWGAN-GP independent adaptation", "checkpoint":Path(checkpoint).name,
                 "checkpoint_sha256":sha256(checkpoint),"generator_updates":state["step"],
                 "critic_updates":state["step"]*state["config"]["critic_steps_per_generator"],
                 "model_config":model.to_dict(), "seed":seed,"count":count,"inference_batch_size":batch_size,
@@ -242,8 +242,8 @@ def _resume_completed_export(config, output, stop_after):
             'saved configuration differs')
     require(read_json('manifest.json')['source_hashes'] == expected_sources,
             'manifest source mismatch')
-    final = torch.load(output/'final.pt', map_location='cpu', weights_only=False)
-    last = torch.load(output/'last.pt', map_location='cpu', weights_only=False)
+    final = torch.load(output/'final.pt', map_location='cpu', weights_only=True)
+    last = torch.load(output/'last.pt', map_location='cpu', weights_only=True)
     for name, state in (('final', final), ('last', last)):
         require(state['step'] == config.generator_steps, name + ' is not at final step')
         require(canonical(state['config']) == canonical(config.to_dict()), name + ' configuration differs')
@@ -256,7 +256,7 @@ def _resume_completed_export(config, output, stop_after):
     exported = read_json('export/export.json')
     model = CWGANConfig(**config.model)
     expected_export = {
-        'checkpoint_sha256': sha256(output/'final.pt'),
+        'checkpoint': 'final.pt', 'checkpoint_sha256': sha256(output/'final.pt'),
         'waveforms_sha256': sha256(output/'export/waveforms.npz'),
         'generator_updates': config.generator_steps,
         'critic_updates': config.generator_steps*config.critic_steps_per_generator,
@@ -268,8 +268,6 @@ def _resume_completed_export(config, output, stop_after):
     }
     for key, expected in expected_export.items():
         require(canonical(exported.get(key)) == canonical(expected), 'export mismatch: ' + key)
-    require(Path(exported['checkpoint']).resolve() == (output/'final.pt').resolve(),
-            'export refers to another checkpoint path')
     require(np.isfinite(exported['generation_seconds']) and exported['generation_seconds'] >= 0,
             'export timing is invalid')
     shapes = {'tx': (config.export_count, model.length),
@@ -343,7 +341,7 @@ def train(config, output, *, resume=False, stop_after=None):
     step = 0
     prior_elapsed = 0.0
     if resume:
-        state = torch.load(output / "last.pt", map_location="cpu", weights_only=False)
+        state = torch.load(output / "last.pt", map_location="cpu", weights_only=True)
         # JSON canonicalization treats tuple/list choices equivalently.
         if json.dumps(state['config'], sort_keys=True) != json.dumps(config.to_dict(), sort_keys=True):
             raise ValueError("Resume configuration differs from checkpoint")
@@ -481,5 +479,5 @@ def train(config, output, *, resume=False, stop_after=None):
         write_json(output / 'status.json', summary)
         return summary
     except Exception as exc:
-        write_json(output / 'status.json', {'state': 'failed', 'G': step, 'error': repr(exc)})
+        write_json(output / 'status.json', {'state': 'failed', 'G': step, 'error_type': type(exc).__name__})
         raise

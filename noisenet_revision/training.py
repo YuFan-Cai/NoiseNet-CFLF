@@ -194,9 +194,10 @@ def _read_completed_run(config, output_dir):
     if metadata["implementation_sha256"] != implementation_hashes():
         raise ValueError("Completed output belongs to an earlier implementation; use a fresh directory")
     initial = metadata.get("initial_waveforms")
-    if (initial and
-            hashlib.sha256((output_dir / initial["file"]).read_bytes()).hexdigest() != initial["file_sha256"]):
-        raise ValueError("Completed output has a changed direct initialization artifact")
+    if initial:
+        path = output_dir / "initial_waveforms.npz"
+        if initial["file"] != path.name or hashlib.sha256(path.read_bytes()).hexdigest() != initial["file_sha256"]:
+            raise ValueError("Completed output has a changed direct initialization artifact")
     return json.loads((output_dir / "complete.json").read_text(encoding="utf-8"))
 
 
@@ -273,17 +274,31 @@ def _restore_training_state(saved, device, model, optimizer, scaler, generator):
         torch.cuda.set_rng_state_all([s.cpu() for s in saved["cuda_rng"]])
 
 
-def train(config, output_dir, resume=True, stop_after=None):
+def require_empty_output(output_dir):
+    """Check before writing anything, including status files for a suite."""
+    if output_dir.exists() and any(output_dir.iterdir()):
+        raise ValueError("Choose an empty output directory or use --resume for your own trusted run.")
+
+
+def train(config, output_dir, resume=False, stop_after=None):
+    """Start a fresh run, or explicitly continue a trusted local run with resume=True."""
     config.validate()
     output_dir = Path(output_dir).resolve()
-    output_dir.mkdir(parents=True, exist_ok=True)
-    if (output_dir / "complete.json").exists():
-        return _read_completed_run(config, output_dir)
-    if (output_dir / "config.json").exists():
+    last_path = output_dir / "last.pt"
+    if resume:
+        if (output_dir / "complete.json").is_file():
+            return _read_completed_run(config, output_dir)
+        if not last_path.is_file():
+            raise ValueError("--resume requires a local last.pt or a completed run.")
+        if not all((output_dir / name).is_file() for name in ("config.json", "best.pt", "history.csv")):
+            raise ValueError("Incomplete run directory. Keep config.json, best.pt and history.csv with last.pt.")
         stored = json.loads((output_dir / "config.json").read_text(encoding="utf-8"))
         if stored != config.dict():
             raise ValueError("Output directory already belongs to a different configuration")
-    write_json(output_dir / "config.json", config.dict())
+    else:
+        require_empty_output(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        write_json(output_dir / "config.json", config.dict())
 
     device = _configure_runtime(config)
     model = make_model(config).to(device)
@@ -298,13 +313,10 @@ def train(config, output_dir, resume=True, stop_after=None):
 
     step, best, elapsed_before = 0, float("inf"), 0.0
     attempts, amp_skipped_updates = 0, 0
-    last_path = output_dir / "last.pt"
-    if last_path.exists():
-        if not resume:
-            raise ValueError("Existing checkpoint; use resume or a fresh output directory")
-        # Full optimizer checkpoints require a trusted run directory.
-        saved = torch.load(last_path, map_location=device, weights_only=False)
-        if saved["config_sha256"] != config.fingerprint() or saved["implementation_sha256"] != code_hashes:
+    if resume:
+        saved = torch.load(last_path, map_location=device, weights_only=True)
+        if (saved.get("config_sha256") != config.fingerprint() or
+                saved.get("implementation_sha256") != code_hashes):
             raise ValueError("Refusing to resume after configuration/implementation changes")
         _restore_training_state(saved, device, model, optimizer, scaler, generator)
         step, best, elapsed_before = saved["step"], saved["best"], saved["elapsed_seconds"]
@@ -341,7 +353,7 @@ def train(config, output_dir, resume=True, stop_after=None):
         return elapsed
 
     try:
-        if not last_path.exists():
+        if not resume:
             # Step zero competes for best.pt without advancing the training RNG.
             scores = validate(model, config, mask, frequencies)
             best = scores["objective"]
@@ -414,5 +426,5 @@ def train(config, output_dir, resume=True, stop_after=None):
     except BaseException as exc:
         # Keep the last complete update and its RNG state for replay.
         write_json(output_dir / "status.json", {"state": "interrupted" if isinstance(exc, KeyboardInterrupt) else "failed",
-                                                "step": step, "error": str(exc)})
+                                                "step": step, "error": type(exc).__name__})
         raise

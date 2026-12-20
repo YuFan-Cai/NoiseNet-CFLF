@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from .config import Experiment
-from .training import train, write_json
+from .training import require_empty_output, train, write_json
 
 
 def main():
@@ -29,37 +29,46 @@ def main():
     suite.add_argument("--max-diversity-pairs", type=int, default=1000)
     suite.add_argument("--no-robustness", action="store_true")
     suite.add_argument("--force-evaluate", action="store_true")
+    for command in (one, suite):
+        command.add_argument("--resume", action="store_true",
+                             help="Continue interrupted runs or reuse completed runs in a trusted local directory.")
     args = parser.parse_args()
     if args.command == "train":
-        result = train(Experiment.load(args.config), args.output, stop_after=args.stop_after)
+        result = train(Experiment.load(args.config), args.output, resume=args.resume, stop_after=args.stop_after)
         print(json.dumps(result), flush=True)
     elif args.command == "evaluate":
         from .evaluation import evaluate_run
         result = evaluate_run(args.run, representative_pairs=args.pairs,
                               max_diversity_pairs=args.max_diversity_pairs,
                               include_robustness=not args.no_robustness, use_cache=not args.force)
-        print(json.dumps({"run": args.run, "mean_focusing_error": result["aggregate_focusing_error"]}))
+        print(json.dumps({"run": Path(args.run).name, "mean_focusing_error": result["aggregate_focusing_error"]}))
     else:
         from .evaluation import evaluate_run
         plan = json.loads(Path(args.plan).read_text(encoding="utf-8-sig"))
-        output = Path(args.output)
+        output = Path(args.output).resolve()
+        if not args.resume:
+            require_empty_output(output)
         output.mkdir(parents=True, exist_ok=True)
         rows = []
         for number, item in enumerate(plan["runs"]):
             if args.limit is not None and number >= args.limit:
                 break
             config = Experiment(**item).validate()
-            run_dir = output / (config.name + "_seed" + str(config.seed))
+            run_id = f"{config.name}_seed{config.seed}"
+            run_dir = output / run_id
+            if run_dir.name != run_id or run_dir.resolve().parent != output:
+                raise ValueError("Use a single directory name for each suite run.")
+            resume_run = args.resume and run_dir.exists() and any(run_dir.iterdir())
             write_json(output / "suite_status.json", {"state": "running", "index": number,
-                                                       "total_runs": len(plan["runs"]), "run": str(run_dir)})
-            training = train(config, run_dir)
+                                                       "total_runs": len(plan["runs"]), "run": run_id})
+            training = train(config, run_dir, resume=resume_run)
             evaluation = evaluate_run(run_dir, representative_pairs=args.pairs,
                                       max_diversity_pairs=args.max_diversity_pairs,
                                       include_robustness=not args.no_robustness,
                                       use_cache=not args.force_evaluate)
             rows.append({"run": config.name, "seed": config.seed,
                          "focusing_error": evaluation["aggregate_focusing_error"],
-                         "training_seconds": training["elapsed_seconds"], "output": str(run_dir)})
+                         "training_seconds": training["elapsed_seconds"], "output": run_id})
             write_json(output / "summary.json", rows)
         write_json(output / "suite_status.json", {"state": "complete" if len(rows) == len(plan["runs"]) else "partial",
                                                    "finished_runs": len(rows), "total_runs": len(plan["runs"])})

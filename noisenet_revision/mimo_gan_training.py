@@ -197,7 +197,7 @@ def export_checkpoint(checkpoint, output, *, seed=370041, batches=2, device="cpu
                         raw_tx=iq_to_complex(iq).numpy(), latent=z.numpy(), labels=k.numpy())
     result = {
         "method": "independent_mimo_gan2023", "paper_doi": PAPER_DOI,
-        "checkpoint": str(checkpoint.resolve()), "checkpoint_sha256": _sha(checkpoint),
+        "checkpoint": checkpoint.name, "checkpoint_sha256": _sha(checkpoint),
         "checkpoint_selection": "explicit checkpoint path; default training export is final",
         "generator_updates": saved["generator_updates"],
         "critic_updates": saved["critic_updates"], "model_config": config.to_dict(),
@@ -224,7 +224,7 @@ def _history(path, rows):
         writer.writerows(rows)
 
 
-def train_gan(config, output, *, stop_after=None):
+def train_gan(config, output, *, resume=False, stop_after=None):
     """Train up to an explicit G budget; resume only at committed G boundaries.
 
     last.pt contains both networks/optimizers/RNGs and the complete log. An abrupt
@@ -238,9 +238,9 @@ def train_gan(config, output, *, stop_after=None):
     out = Path(output)
     expected = config.to_dict()
     hashes = source_hashes()
-    if out.exists() and any(out.iterdir()):
-        if not (out / "config.json").exists() or not (out / "last.pt").exists():
-            raise FileExistsError("Nonempty output lacks resumable config.json/last.pt")
+    if resume:
+        if not (out / "config.json").is_file() or not (out / "last.pt").is_file():
+            raise FileNotFoundError("Resuming requires config.json and last.pt in the run directory")
         if json.loads((out / "config.json").read_text(encoding="utf-8")) != expected:
             raise ValueError("Resume configuration mismatch; use a new output directory")
         state = torch.load(out / "last.pt", map_location="cpu", weights_only=True)
@@ -255,6 +255,8 @@ def train_gan(config, output, *, stop_after=None):
         if (out / "summary.json").exists():
             return json.loads((out / "summary.json").read_text(encoding="utf-8"))
     else:
+        if out.exists() and any(out.iterdir()):
+            raise FileExistsError("Use a fresh output directory or explicitly resume a trusted run")
         state = None
     if stop_after is not None and (isinstance(stop_after, bool) or not isinstance(stop_after, int)
                                    or not 0 <= stop_after <= config.generator_steps):
@@ -404,7 +406,7 @@ def train_gan(config, output, *, stop_after=None):
         if (out / "export").exists():
             # Atomic export is complete; validate it before reusing it on resume.
             result = json.loads((out / "export/export.json").read_text(encoding="utf-8"))
-            if (result["checkpoint_sha256"] != _sha(out / "final.pt")
+            if (result["checkpoint"] != "final.pt" or result["checkpoint_sha256"] != _sha(out / "final.pt")
                     or result["waveforms_sha256"] != _sha(out / "export/waveforms.npz")
                     or result["seed"] != config.export_seed or result["batches"] != config.export_batches):
                 raise ValueError("Existing final export provenance mismatch")
@@ -427,5 +429,5 @@ def train_gan(config, output, *, stop_after=None):
         return summary
     except Exception as exc:
         _json(out / "status.json", {"state": "failed", "error_type": type(exc).__name__,
-                                   "error": str(exc), "last_committed_checkpoint": "last.pt"})
+                                   "last_committed_checkpoint": "last.pt"})
         raise

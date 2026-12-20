@@ -51,13 +51,32 @@ python -m noisenet_revision.cli train configs/paper/247_FSC_SM.json outputs/247_
 python -m noisenet_revision.cli train configs/paper/2457_VM.json outputs/2457_VM
 ```
 
-These are full training commands. Use a new output directory for a different
-config or implementation. Resume an interrupted run with its original Git revision and configuration.
-The trainer checks both source and configuration hashes. `best.pt`, `config.json`,
-`history.csv`, `metadata.json`, and paired `waveforms.npz` are saved. Completed
-runs remove the large resumable optimizer checkpoint. The generic `evaluate`
-subcommand in `noisenet_revision.cli` is the original integer-grid diagnostic;
-use `scripts/evaluate_pairs.py` for refined-delay results.
+The commands above train new models. Choose an empty output directory for
+each run. For example, the 2,457-sample model uses a different input size
+and different layer dimensions from the 247-sample model. To evaluate it,
+first train the desired configuration, then use its own `best.pt`. If you
+already have a matching trained model, you can proceed directly to evaluation.
+
+### Resume a local run
+
+Training and suite commands require an explicit `--resume` to reuse a run.
+Only resume your own trusted checkpoints, with the original source revision
+and configuration. For an interrupted run of the 2,457-sample example above,
+use the same directory and add the flag.
+
+```powershell
+python -m noisenet_revision.cli train configs/paper/2457_VM.json outputs/2457_VM --resume
+```
+
+The trainer checks the source and configuration hashes. A checkpoint from
+an older revision requires the matching earlier code. An interrupted
+run retains `last.pt` with optimizer and random generator state. A completed
+run removes this file and retains `best.pt`, `config.json`, `history.csv`,
+`metadata.json` and `waveforms.npz` locally. The five files in `pretrained/`
+support inference and do not contain the state needed for an exact restart.
+
+Use the CLI `evaluate` command for integer-grid diagnostics and
+`scripts/evaluate_pairs.py` for the refined-delay metrics in the paper.
 
 For the paper runs, use the supplied JSON files. SM and VM use
 `legacy_first` in `diversity_penalty`, which divides the squared inner
@@ -114,11 +133,21 @@ python scripts/evaluate_pairs.py outputs/247_SM/focus_pairs.npz --output outputs
 python scripts/evaluate_pairs.py outputs/247_SM/candidates.npz --output outputs/247_SM/compatibility.json --q10-policy multi
 ```
 
+## Evaluation conventions
+
+The three simulation cases are short (247 samples), short with frequency
+stopbands (247 FSC) and long (2,457 samples). The paper and supplement
+report the comparison tables. The scripts above compute the values from
+waveform–receiver pairs locally, with no precomputed result files required.
+
 The first command computes the q=32 focusing error, using the original
 N-sample proper complex Gaussian receiver noise and its exact propagated
-expectation. The metric is the raw refined-grid power-delta error sum; it is
-not divided by 32. Low noise averages reference levels 16–30 dB, high noise
+expectation. Sum the refined-grid power-delta errors without dividing
+by 32. Low noise averages reference levels 16–30 dB, high noise
 averages 0–15 dB, and the overall mean weights all 31 levels equally. The
+reference level ρ uses the peak transmit amplitude. Output SNR is measured
+separately. Lower focusing error, worst-case PSLR and Doppler loss are
+preferable. Higher Q₁₀ indicates a larger compatible group. The
 original own-pair, noise-free target response remains the normalization
 reference. Reconstruction uses the archived FFT/sinc kernel, including its
 even-length Nyquist split and guards 4096 for N=247 and 32768 for N=2457.
@@ -141,16 +170,18 @@ group fraction, not a detection probability.
 
 Candidate acquisition is a separate experimental choice:
 
-- `--q10-policy fixed` records × without asserting expandable diversity.
-- `--q10-policy repeated` requires exactly ten prescribed pairs, one from
+- Class 1 (`--q10-policy fixed`) records × for a fixed waveform.
+- Class 2 (`--q10-policy repeated`) requires exactly ten prescribed pairs, one from
   each independent optimization. The paper uses the first ten training
   seeds 41–50, with the first output of the common CUDA input batch
   (latent seed 270041, batch size eight). The script cannot infer or verify
   independence from an NPZ alone; preserve that acquisition provenance.
-- `--q10-policy multi` requires exactly 50 prescribed pairs, grouped in their
+- Class 3 (`--q10-policy multi`) requires exactly 50 prescribed pairs, grouped in their
   original order into five batches of ten, or an explicit `(5,10,N)` bank.
   It reports the mean of the five group fractions. The focusing population
   of 1001 outputs is deliberately rejected as an implicit candidate pool.
+  The supplement reports the mean and standard deviation of the five
+  batch percentages.
 
 The three commands above reproduce metrics for supplied pairs. They do not
 automatically reconstruct all repeated runs, external baselines, archived
@@ -192,3 +223,10 @@ configurations without packaging their checkpoint files.
 ## Supplementary and hardware model settings
 
 The [supplementary configuration guide](SUPPLEMENTARY_CONFIGS.md) describes the saved normalization control and 600-sample hardware-model configurations.
+
+Table IV uses a static AD9361 loopback at 5.8 GHz and coherent averaging
+over 16 windows. Simulated focusing uses an estimated background noise
+level. Measured focusing uses held-out receive windows. The Doppler replay
+applies a digital shift to the recorded signal. Repeating the physical
+measurement requires hardware, and the original recordings are outside
+this release.

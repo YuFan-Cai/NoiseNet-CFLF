@@ -1,7 +1,7 @@
 """Check every published model and the two fixed-seed separation examples."""
-import csv
 import hashlib
 import json
+from itertools import combinations
 from pathlib import Path
 
 import numpy as np
@@ -50,9 +50,20 @@ def test_reject_wrong_spectral_mask(tmp_path):
 def test_separation_demo_matches_table_iii(tmp_path):
     scores = run_demo(tmp_path)
     assert json.loads((tmp_path / "compatibility.json").read_text(encoding="utf-8")) == scores
-    for case in ("247", "247_FSC"):
-        with (ROOT / f"results/table_III_{case}.csv").open(encoding="utf-8-sig", newline="") as fh:
-            row = next(r for r in csv.DictReader(fh) if r["Method"] == "NoiseNet-SM")
-        score = scores[f"{case}_SM"]
+    # Table III(A) and III(B) report the mean over five ten-candidate batches.
+    for name, expected in (("247_SM", 86.0), ("247_FSC_SM", 20.0)):
+        score = scores[name]
         assert len(score["batches"]) == 5
-        assert score["mean_group_percent"] == float(row["Q10_percent"])
+        percentages = []
+        for batch in score["batches"]:
+            # Independently check both directions of every pair in each possible group.
+            ratios = np.asarray(batch["directed_peak_power_ratios"])
+            assert ratios.shape == (10, 10)
+            passes = ratios < 10 ** (-13.26 / 10)
+            size = max((n for n in range(2, 11) for group in combinations(range(10), n)
+                        if all(passes[i, j] and passes[j, i] for i, j in combinations(group, 2))),
+                       default=1)
+            assert batch["maximum_group_size"] == size
+            percentages.append(10 * size if size > 1 else 0)
+            assert batch["group_percent"] == percentages[-1]
+        assert score["mean_group_percent"] == np.mean(percentages) == expected

@@ -1,5 +1,6 @@
 """CPU integration checks for public wrappers; reduced budgets are diagnostics."""
 import importlib.util
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -25,6 +26,21 @@ def load_script(name):
 @pytest.fixture(autouse=True)
 def single_cpu_thread():
     torch.set_num_threads(1)
+
+
+def check_export(run, manifest_path, checkpoint):
+    for path in run.rglob('*.json*'):
+        text = path.read_text(encoding='utf-8')
+        for folder in (run.parent, ROOT):
+            assert json.dumps(str(folder), ensure_ascii=False)[1:-1] not in text
+            assert folder.as_posix() not in text
+    record = json.loads((run / manifest_path).read_text(encoding='utf-8'))
+    assert record['checkpoint'] == checkpoint
+    assert record['checkpoint_sha256'] == hashlib.sha256((run / checkpoint).read_bytes()).hexdigest()
+    if (run / 'source_snapshot').exists():
+        snapshot = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in (run / 'source_snapshot').iterdir()}
+        assert record.get('source_sha256', record.get('training_source_sha256')) == snapshot
 
 
 @pytest.mark.parametrize('name', ['train_mimo_gan2023.py', 'train_cwgan_lpd2024.py',
@@ -56,12 +72,16 @@ def test_all_traditional_wrappers(method):
 def test_mimo_training_export(tmp_path):
     from noisenet_revision.mimo_gan2023 import MIMOGAN2023Config
     from noisenet_revision.mimo_gan_training import TrainConfig, train_gan
-    config = TrainConfig(generator_steps=1,
+    config = TrainConfig(generator_steps=2,
         model=MIMOGAN2023Config(hidden_size=8,critic_channels=4).to_dict(),
         device='cpu',cpu_threads=1,validation_every=1,validation_batches=1,export_batches=1)
-    result = train_gan(config,tmp_path/'mimo')
-    assert result['generator_updates'] == 1 and result['critic_updates'] == 5
-    assert (tmp_path/'mimo/final.pt').exists()
+    run = tmp_path / 'mimo'
+    train_gan(config, run, stop_after=1)
+    with pytest.raises(FileExistsError):
+        train_gan(config, run)
+    result = train_gan(config, run, resume=True)
+    assert result['generator_updates'] == 2 and result['critic_updates'] == 10
+    check_export(run, 'export/export.json', 'final.pt')
 
 
 def test_cwgan_training_export(tmp_path):
@@ -72,9 +92,18 @@ def test_cwgan_training_export(tmp_path):
     cfg = CWGANTrainConfig(model=model,generator_steps=1,pretrain_generator_steps=0,
         critic_steps_per_generator=1,batch_size=2,device='cpu',cpu_threads=1,
         validation_every=1,validation_count=2,export_count=3,inference_batch_size=2)
-    result = train(cfg,tmp_path/'cwgan')
+    run = tmp_path / 'cwgan'
+    result = train(cfg, run)
     assert result['generator_updates'] == 1 and result['critic_updates'] == 1
     assert (tmp_path/'cwgan/export/waveforms.npz').exists()
+    check_export(run, 'export/export.json', 'final.pt')
+    assert train(cfg, run, resume=True) == result
+    manifest = run / 'export/export.json'
+    data = json.loads(manifest.read_text(encoding='utf-8'))
+    data['checkpoint'] = 'wrong.pt'
+    manifest.write_text(json.dumps(data), encoding='utf-8')
+    with pytest.raises(ValueError, match='export mismatch: checkpoint'):
+        train(cfg, run, resume=True)
 
 
 def test_gan_af_training_export(tmp_path):
@@ -88,6 +117,7 @@ def test_gan_af_training_export(tmp_path):
     result = cli.run(config,tmp_path/'ganaf')
     assert result['state'] == 'complete' and result['generator_updates'] == 1
     assert (tmp_path/'ganaf/export_final/native.npz').exists()
+    check_export(tmp_path/'ganaf', 'export_final/manifest.json', 'generator_final.pt')
 
 
 def test_afl_training_export(tmp_path):
@@ -98,13 +128,19 @@ def test_afl_training_export(tmp_path):
     result = cli.train(config,tmp_path/'afl',device='cpu')
     assert result['state'] == 'complete'
     assert (tmp_path/'afl/export_best/native.npz').exists()
+    check_export(tmp_path/'afl', 'export_best/manifest.json', 'best.pt')
 
 
 def test_sinr_training_export(tmp_path):
     cli = load_script('train_sinr_cm2023.py')
     from noisenet_revision.sinr_cm2023 import SINRCMConfig
     cfg = cli.TrainConfig(model=SINRCMConfig(length=16,hidden_size=8,residual_blocks=2).to_dict(),
-                          steps=1,device='cpu',history_every=1)
-    result = cli.train(cfg,tmp_path/'sinr')
-    assert (tmp_path/'sinr/final.pt').exists()
-    assert (tmp_path/'sinr/export/waveforms.npz').exists()
+                          steps=2,device='cpu',history_every=1)
+    run = tmp_path / 'sinr'
+    cli.train(cfg, run, stop_after=1)
+    with pytest.raises(FileExistsError):
+        cli.train(cfg, run)
+    result = cli.train(cfg, run, resume=True)
+    assert result['updates'] == 2
+    check_export(run, 'export/export.json', 'final.pt')
+    assert cli.train(cfg, run, resume=True) == result

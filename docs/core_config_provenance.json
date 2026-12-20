@@ -324,8 +324,8 @@
   "core_files_updated_for_release": {
     "training.py": {
       "source_sha256": "0cd410dfcb92a7105c1a5f26b8f1aa8939e0e718d4f0fba93892fd83de21565b",
-      "release_sha256": "fb48adca423c5be1648d8cd495de0309f8d79062d750ba27049721bdf8f22abb",
-      "change": "Skip the unused Doppler grid when its weight is zero. Separate runtime setup, metadata, completed-run checks and checkpoint loading."
+      "release_sha256": "1297f49d397e4dd1599400d2f0cacaef88faa7692fa7a9269ac38cbe7e91a0c6",
+      "change": "Skip the unused Doppler grid when its weight is zero. Separate runtime setup, metadata, completed-run checks and checkpoint loading. Require explicit continuation, verify local run state and load checkpoints with weights_only=True."
     },
     "__init__.py": {
       "source_sha256": "0b1f390555e9c898277ce6f775e37ef8be5e210e2eeadf8fe5f66cd1fb94fbd9",
@@ -334,8 +334,8 @@
     },
     "cli.py": {
       "source_sha256": "c29bd000ec67c0cedb12ebef12d35bd3f4d3e927aadd8c7a0b8d2a47c7829baf",
-      "release_sha256": "27680d80f9e289081d2f0aad3d437d87879682b713ebcc938bb434f8676a4a84",
-      "change": "Command help."
+      "release_sha256": "2af73fdf7ca5291709ea872d0aca5611ee3db76b60f58c019fe6e6c10af141f2",
+      "change": "Command help. Make continuation explicit for train and suite commands. Record relative run IDs."
     },
     "models.py": {
       "source_sha256": "11241bd9da4132b68c86ffc800f60a7d32770a4d2863edb2338324acd319a330",

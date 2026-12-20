@@ -59,14 +59,14 @@ def test_cpu_training_and_resume_keep_p4_exact_but_update_receive(tmp_path, stop
 
     partial = train(config, tmp_path, stop_after=3)
     assert partial["state"] == "checkpointed"
-    saved = torch.load(tmp_path / "last.pt", map_location="cpu", weights_only=False)
+    saved = torch.load(tmp_path / "last.pt", map_location="cpu", weights_only=True)
     assert torch.equal(saved["model"]["tx"], initial_tx)
     assert not torch.equal(saved["model"]["rx"], initial_rx)
     # RAdam receives the unchanged parameter list but allocates state only for
     # the receiver: a frozen transmit must never acquire momentum or a gradient.
     assert len(saved["optimizer"]["state"]) == 1
 
-    completed = train(config, tmp_path)
+    completed = train(config, tmp_path, resume=True)
     best = torch.load(tmp_path / "best.pt", map_location="cpu", weights_only=True)
     assert torch.equal(best["model"]["tx"], initial_tx)
     assert not torch.equal(best["model"]["rx"], initial_rx)

@@ -1,11 +1,12 @@
 import csv
 import json
+import sys
 import numpy as np
 import pytest
 import torch
 
 from noisenet_revision.config import Experiment
-from noisenet_revision import training as training_module
+from noisenet_revision import cli, training as training_module
 from noisenet_revision.training import train, validate, frequencies_for
 from noisenet_revision.models import make_model
 from noisenet_revision.physics import (system_mask, constrain_pair, expected_focusing_error,
@@ -33,7 +34,7 @@ def test_resume_reproduces_uninterrupted_run(tmp_path):
     train(config, full)
     interrupted = train(config, resumed, stop_after=3)
     assert interrupted["state"] == "checkpointed"
-    train(config, resumed)
+    train(config, resumed, resume=True)
     a = torch.load(full / "best.pt", weights_only=True)
     b = torch.load(resumed / "best.pt", weights_only=True)
     assert a["step"] == b["step"]
@@ -67,15 +68,15 @@ def test_step_zero_preserves_training_rng_and_is_not_revalidated_on_resume(tmp_p
     monkeypatch.setattr(training_module, "validate", tracked_validate)
     first = train(config, tmp_path, stop_after=0)
     assert first["step"] == 0 and len(calls) == 1
-    saved = torch.load(tmp_path / "last.pt", weights_only=False)
+    saved = torch.load(tmp_path / "last.pt", weights_only=True)
     expected_rng = torch.Generator(device="cpu").manual_seed(config.seed + 10000).get_state()
     assert torch.equal(saved["generator_state"], expected_rng)
     assert saved["step"] == saved["attempts"] == saved["amp_skipped_updates"] == 0
     assert saved["optimizer"]["state"] == {}
     assert np.isfinite(saved["best"])
-    train(config, tmp_path, stop_after=0)
+    train(config, tmp_path, resume=True, stop_after=0)
     assert len(calls) == 1
-    train(config, tmp_path)
+    train(config, tmp_path, resume=True)
     assert len(calls) == 4  # Initial state, then updates 1, 2 and 4.
     with (tmp_path / "history.csv").open(newline="") as stream:
         history = list(csv.DictReader(stream))
@@ -133,7 +134,7 @@ def test_changed_configuration_cannot_reuse_completed_run(tmp_path):
     train(config, tmp_path)
     config.learning_rate *= 2
     with pytest.raises(ValueError, match="different configuration"):
-        train(config, tmp_path)
+        train(config, tmp_path, resume=True)
 
 
 def test_changed_implementation_cannot_reuse_complete(tmp_path):
@@ -144,7 +145,57 @@ def test_changed_implementation_cannot_reuse_complete(tmp_path):
     meta["implementation_sha256"]["physics.py"] = "old version"
     p.write_text(json.dumps(meta))
     with pytest.raises(ValueError, match="earlier implementation"):
-        train(config, tmp_path)
+        train(config, tmp_path, resume=True)
+
+
+def test_resume_is_explicit_and_checks_run_before_writing(tmp_path, monkeypatch):
+    config = tiny(cpu_threads=1)
+    config_file = tmp_path / "input.json"
+    config_file.write_text(json.dumps(config.dict()), encoding="utf-8")
+    out = tmp_path / "run"
+    argv = ["noisenet", "train", str(config_file), str(out)]
+    monkeypatch.setattr(sys, "argv", argv + ["--resume"])
+    with pytest.raises(ValueError, match="last.pt"):
+        cli.main()
+    assert not out.exists()
+    monkeypatch.setattr(sys, "argv", argv + ["--stop-after", "1"])
+    cli.main()
+    before = {p.name: p.read_bytes() for p in out.iterdir()}
+    with monkeypatch.context() as m:
+        m.setattr(sys, "argv", argv)
+        m.setattr(torch, "load", lambda *a, **kw: pytest.fail("Unexpected checkpoint load"))
+        with pytest.raises(ValueError, match="--resume"):
+            cli.main()
+    assert before == {p.name: p.read_bytes() for p in out.iterdir()}
+    monkeypatch.setattr(sys, "argv", argv + ["--resume"])
+    cli.main()
+    assert (out / "complete.json").is_file() and not (out / "last.pt").exists()
+    with pytest.raises(ValueError, match="--resume"):
+        train(config, out)
+
+
+def test_suite_resume_reuses_completed_and_starts_remaining(tmp_path, monkeypatch):
+    plan = tmp_path / "plan.json"
+    out = tmp_path / "local-suite"
+    runs = [tiny(name="sample", seed=i, cpu_threads=1).dict() for i in (1, 2)]
+    plan.write_text(json.dumps({"runs": runs}), encoding="utf-8")
+    argv = ["noisenet", "suite", str(plan), str(out), "--pairs", "1", "--no-robustness"]
+    monkeypatch.setattr(sys, "argv", argv + ["--limit", "1"])
+    cli.main()
+    history = out / "sample_seed1" / "history.csv"
+    first = history.read_bytes()
+    status = out / "suite_status.json"
+    before = status.read_bytes()
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(ValueError, match="--resume"):
+        cli.main()
+    assert status.read_bytes() == before
+    monkeypatch.setattr(sys, "argv", argv + ["--resume"])
+    cli.main()
+    assert history.read_bytes() == first
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    assert [row["output"] for row in summary] == ["sample_seed1", "sample_seed2"]
+    assert json.loads(status.read_text(encoding="utf-8"))["state"] == "complete"
 
 
 @pytest.mark.parametrize("mode", ["symmetric", "legacy_first", "paper_second"])

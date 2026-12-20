@@ -59,12 +59,15 @@ python scripts/baselines/train_afl_noise_legacy.py --length 247 --device cuda --
 python scripts/baselines/train_sinr_cm2023.py --length 247 --steps 10000 --seed 41 --phase-normalization minmax_joint --device cuda --output runs/SINR_CM_247
 ```
 
-For 2457 samples, change `--length` or select the corresponding length-specific
-configuration. MIMO-GAN and CWGAN-GP configs set `device` to `cuda`; a separate
-copy can select `cpu`. All trainers refuse accidental overwrite of a new run.
-MIMO-GAN and CWGAN-GP expose `resume` subcommands. SINR-CM resumes a compatible
-existing output directory. AFL-Noise and GAN-AF public training commands start
-fresh runs and do not offer interruption/resumption support.
+For 2,457 samples, change `--length` or select the configuration for that length.
+MIMO-GAN and CWGAN-GP use CUDA by default. To use a CPU, set `device` to `cpu`
+in a separate configuration file.
+
+Start each experiment in a fresh directory. Resume only your own trusted runs.
+For MIMO-GAN and CWGAN-GP, use the `resume --output RUN_DIRECTORY` subcommand
+of the corresponding training script. For SINR-CM, append `--resume` to the
+original training command with the same settings. AFL-Noise and GAN-AF
+support fresh runs only.
 
 - **MIMO-GAN:** conditional LSTM generator with Gram-matrix orthogonality,
   independently implemented from Saarinen and Koivunen (MLSP 2023). The length
@@ -113,11 +116,12 @@ Projection is postprocessing and does not rerun a baseline optimizer. Native
 export arrays must have shape `[waveforms, samples]`; multidimensional joint
 banks require an explicitly selected bank instead of silent flattening.
 
-The external baselines train from scratch. Replaying an exact external
-training run requires its checkpoint or exported waveform bank and input
-seeds. This release includes [five NoiseNet models](../pretrained/README.md)
-and the reported external comparison tables. Fresh training can give slightly
-different results across GPU and software versions.
+The [five released checkpoints](../pretrained/README.md) cover NoiseNet only.
+Train the learned baselines locally and evaluate the resulting signal banks
+using the [paper's evaluation conventions](CORE_REPRODUCTION.md#evaluation-conventions).
+Keep the checkpoints or exported waveform banks and input seeds to replay
+your own run. Fresh training can give different results across GPU and
+software versions.
 
 ## Verification
 

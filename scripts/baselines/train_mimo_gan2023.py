@@ -27,7 +27,7 @@ def main():
     train.add_argument("--stop-after", type=int, help="Checkpoint early at this G update")
     train.add_argument("--allow-length-adaptation", action="store_true",
                        help="Acknowledge non-native lengths/classes as an adaptation")
-    resume = sub.add_parser("resume", help="Use a run's unchanged stored config")
+    resume = sub.add_parser("resume", help="Continue a trusted local run with its saved configuration")
     resume.add_argument("--output", required=True)
     resume.add_argument("--stop-after", type=int)
     export = sub.add_parser("export", help="Export an explicitly named checkpoint without training")
@@ -42,7 +42,7 @@ def main():
                                    batches=args.batches, device=args.device)
     elif args.action == "resume":
         config = TrainConfig.load(Path(args.output) / "config.json")
-        result = train_gan(config, args.output, stop_after=args.stop_after)
+        result = train_gan(config, args.output, resume=True, stop_after=args.stop_after)
     else:
         overrides = ["generator_steps", "device", "length", "classes", "lambda_orth", "seed",
                      "validation_every", "validation_batches", "export_batches"]

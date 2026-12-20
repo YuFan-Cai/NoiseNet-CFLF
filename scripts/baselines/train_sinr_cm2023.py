@@ -77,8 +77,11 @@ def configuration_hash(config):
     return hashlib.sha256(json.dumps(config,sort_keys=True,allow_nan=False).encode()).hexdigest()
 
 
+SOURCE_FILES = (Path(__file__).resolve(), Path(core.__file__).resolve())
+
+
 def sources():
-    return {str(p):sha(p) for p in (Path(__file__).resolve(),Path(core.__file__).resolve())}
+    return {p.name: sha(p) for p in SOURCE_FILES}
 
 
 def write(path, value):
@@ -154,15 +157,15 @@ def export_checkpoint(checkpoint, output):
     if output.exists():
         manifest = read(output / "export.json")
         if (
-            manifest["checkpoint_sha256"] != sha(checkpoint)
+            manifest["checkpoint"] != checkpoint.name
+            or manifest["checkpoint_sha256"] != sha(checkpoint)
             or manifest["config_sha256"] != configuration_hash(cfg)
             or manifest["source_sha256"] != hashes
             or manifest["updates"] != cfg["steps"]
         ):
             raise ValueError("Existing export conflicts with final checkpoint")
-        for name, digest in manifest["artifacts_sha256"].items():
-            if sha(output / name) != digest:
-                raise ValueError("Existing export artifact changed")
+        if manifest["artifacts_sha256"] != {"waveforms.npz": sha(output / "waveforms.npz")}:
+            raise ValueError("Existing export artifact changed")
         return manifest
     device = torch.device(cfg["device"])
     model = core.SINRCMNetwork(core.SINRCMConfig(**cfg["model"])).to(device)
@@ -190,7 +193,7 @@ def export_checkpoint(checkpoint, output):
     manifest = {
         "method": "SINR-CM2023 independent Algorithm1 implementation",
         "paper_doi": core.PAPER_DOI,
-        "checkpoint": str(checkpoint),
+        "checkpoint": checkpoint.name,
         "checkpoint_sha256": sha(checkpoint),
         "updates": state["updates"],
         "config": cfg,
@@ -216,8 +219,12 @@ def export_checkpoint(checkpoint, output):
     return manifest
 
 
-def train(config: TrainConfig, output, *, stop_after=None):
+def train(config: TrainConfig, output, *, resume=False, stop_after=None):
     output = Path(output).resolve()
+    if output.exists() and not resume:
+        raise FileExistsError("Use a fresh output directory or --resume for a trusted run")
+    if resume and not output.is_dir():
+        raise FileNotFoundError("Resuming requires an existing run directory")
     cfg = config.to_dict()
     hashes = sources()
     torch.set_num_threads(1)
@@ -232,7 +239,7 @@ def train(config: TrainConfig, output, *, stop_after=None):
         not isinstance(stop_after, int) or stop_after < 1 or stop_after > config.steps
     ):
         raise ValueError("stop_after must be an absolute positive update <= steps")
-    if output.exists():
+    if resume:
         if not (output / "config.json").exists() or read(output / "config.json") != cfg:
             raise ValueError("Existing run configuration conflict")
         if read(output / "manifest.json")["source_sha256"] != hashes:
@@ -259,8 +266,8 @@ def train(config: TrainConfig, output, *, stop_after=None):
         write(output / "config.json", cfg)
         snapshot = output / "source_snapshot"
         snapshot.mkdir()
-        for path in hashes:
-            (snapshot / Path(path).name).write_bytes(Path(path).read_bytes())
+        for path in SOURCE_FILES:
+            (snapshot / path.name).write_bytes(path.read_bytes())
         write(
             output / "manifest.json",
             {
@@ -434,7 +441,6 @@ def train(config: TrainConfig, output, *, stop_after=None):
                 "state": "failed",
                 "updates": updates,
                 "exception": type(exc).__name__,
-                "message": str(exc),
                 "numerical_failure": isinstance(exc, FloatingPointError),
                 "source_sha256": hashes,
             },
@@ -451,6 +457,8 @@ def main():
     parser.add_argument("--seed", type=int, default=41)
     parser.add_argument("--history-every", type=int, default=500)
     parser.add_argument("--stop-after", type=int)
+    parser.add_argument("--resume", action="store_true",
+                        help="Continue a trusted local run with the same settings")
     parser.add_argument(
         "--phase-normalization", choices=["minmax_joint", "modulo_one"], default="minmax_joint"
     )
@@ -465,7 +473,7 @@ def main():
         device=args.device,
         history_every=args.history_every,
     )
-    result = train(config, args.output, stop_after=args.stop_after)
+    result = train(config, args.output, resume=args.resume, stop_after=args.stop_after)
     print(json.dumps(result, ensure_ascii=False, allow_nan=False))
 
 

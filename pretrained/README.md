@@ -1,16 +1,18 @@
 # Pretrained 247-sample models
 
-Each file contains the 18 model tensors from a validation-selected checkpoint and a fingerprint of its public configuration. No training state is needed for inference. The [manifest](manifest.json) records the file size, selected update, and separate SHA-256 checksums for the released file and the original training checkpoint.
+The five `.pt` files below are for **[non-commercial academic research only](../README.md#pretrained-weight-terms)**, including reproduction, evaluation and research fine-tuning. Obtain separate permission from the rights holders for any commercial use or for redistribution of the files outside GitHub. This notice preserves any rights previously granted.
 
-| Download | Configuration | Selected update | Mean Ω₃₂ over 31 levels |
-|:---|:---|---:|---:|
-| [247_P.pt](https://raw.githubusercontent.com/YuFan-Cai/NoiseNet-CFLF/main/pretrained/247_P.pt) | [P](../configs/paper/247_P.json) | 3,500 | 36.245 |
-| [247_S.pt](https://raw.githubusercontent.com/YuFan-Cai/NoiseNet-CFLF/main/pretrained/247_S.pt) | [S](../configs/paper/247_S.json) | 9,000 | 36.998 |
-| [247_SM.pt](https://raw.githubusercontent.com/YuFan-Cai/NoiseNet-CFLF/main/pretrained/247_SM.pt) | [SM](../configs/paper/247_SM.json) | 7,000 | 37.647 |
-| [247_FSC_P.pt](https://raw.githubusercontent.com/YuFan-Cai/NoiseNet-CFLF/main/pretrained/247_FSC_P.pt) | [P with FSC](../configs/paper/247_FSC_P.json) | 10,000 | 40.672 |
-| [247_FSC_SM.pt](https://raw.githubusercontent.com/YuFan-Cai/NoiseNet-CFLF/main/pretrained/247_FSC_SM.pt) | [SM with FSC](../configs/paper/247_FSC_SM.json) | 4,000 | 42.741 |
+Each file contains the 18 model tensors from a validation-selected checkpoint and a fingerprint of its public configuration. The release omits optimizer and random number generator states. The [manifest](manifest.json) records the file size, selected update, and separate SHA-256 checksums for the released file and the original training checkpoint.
 
-Each file is approximately 3.92 MB. A checkout of `main` already includes all five. The [paper results](../results/comparison_81_rows_full_precision.csv) also cover models that can be trained from the [other configurations](../configs/paper/), including V and VM. Long-sequence weights, repeated independent runs, external baseline checkpoints, and raw RF recordings are outside this release.
+| Download | Configuration | Selected update |
+|:---|:---|---:|
+| [247_P.pt](https://raw.githubusercontent.com/YuFan-Cai/NoiseNet-CFLF/main/pretrained/247_P.pt) | [P](../configs/paper/247_P.json) | 3,500 |
+| [247_S.pt](https://raw.githubusercontent.com/YuFan-Cai/NoiseNet-CFLF/main/pretrained/247_S.pt) | [S](../configs/paper/247_S.json) | 9,000 |
+| [247_SM.pt](https://raw.githubusercontent.com/YuFan-Cai/NoiseNet-CFLF/main/pretrained/247_SM.pt) | [SM](../configs/paper/247_SM.json) | 7,000 |
+| [247_FSC_P.pt](https://raw.githubusercontent.com/YuFan-Cai/NoiseNet-CFLF/main/pretrained/247_FSC_P.pt) | [P with FSC](../configs/paper/247_FSC_P.json) | 10,000 |
+| [247_FSC_SM.pt](https://raw.githubusercontent.com/YuFan-Cai/NoiseNet-CFLF/main/pretrained/247_FSC_SM.pt) | [SM with FSC](../configs/paper/247_FSC_SM.json) | 4,000 |
+
+Each file is approximately 3.92 MB. A checkout of `main` already includes all five. To evaluate the 2,457-sample models, V, VM or other modes without released weights, [train the corresponding configuration](../docs/CORE_REPRODUCTION.md#train-one-of-the-five-modes) first. External baseline checkpoints and raw RF recordings are outside this release.
 
 ## Generate an associated waveform and receiver
 

@@ -169,7 +169,7 @@ def export_generator(g, output, count, seed, config, checkpoint_path, source_has
         'count': count,
         'config': config,
         'input_seed': seed,
-        'checkpoint': str(Path(checkpoint_path).resolve()),
+        'checkpoint': Path(checkpoint_path).name,
         'checkpoint_sha256': sha(checkpoint_path),
         'checkpoint_role': 'final',
         'generator_updates': config['generator_updates'],
@@ -192,12 +192,13 @@ def run(config, output, device='cpu', extra_sources=(), preflight=False):
         raise FileExistsError(f'Refusing to overwrite {output}')
     setup(config['seed'])
     output.mkdir(parents=True, exist_ok=False)
-    files = [__file__, gan.__file__, *extra_sources]
-    source = {str(Path(p).resolve()): sha(p) for p in files}
+    files = {f'{i:02d}_{Path(p).name}': Path(p).resolve()
+             for i, p in enumerate((__file__, gan.__file__, *extra_sources))}
+    source = {name: sha(path) for name, path in files.items()}
     snap = output / 'source_snapshot'
     snap.mkdir()
-    for i, p in enumerate(source):
-        shutil.copyfile(p, snap / f'{i:02d}_{Path(p).name}')
+    for name, path in files.items():
+        shutil.copyfile(path, snap / name)
     write(output / 'config.json', config)
     write(output / 'source_hashes.json', source)
     bank_count = min(32, config['training_count']) if preflight else config['training_count']
@@ -330,7 +331,7 @@ def run(config, output, device='cpu', extra_sources=(), preflight=False):
             device,
         )
     if (
-        any(sha(p) != h for p, h in source.items())
+        any(sha(files[name]) != h for name, h in source.items())
         or sha(output / 'training_bank.npy') != bank_hash
     ):
         raise RuntimeError('Run source or fixed training bank changed')

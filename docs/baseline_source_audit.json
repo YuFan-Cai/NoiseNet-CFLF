@@ -52,9 +52,9 @@
     {
       "path": "noisenet_revision\\mimo_gan_training.py",
       "original_sha256": "294a267324156691e49b5a2c97cbd291afa7bf5f1052da5e2725248ad7ef943f",
-      "public_sha256": "f8edbfba085ab4d248d32ae17f2ea4bebff1bcf7dbed39441dfd06a3c974d1c4",
+      "public_sha256": "51c101e4af1599e9b401b291612a46e67f95ed0aaba43627e83fd4f079b1f122",
       "algorithm_changed": false,
-      "portability_changes": "Clarify the training budget and default note."
+      "portability_changes": "Clarify the training budget and default note. Require explicit continuation and keep machine-specific paths out of exported records."
     },
     {
       "path": "noisenet_revision\\cwgan_lpd2024.py",
@@ -66,9 +66,9 @@
     {
       "path": "noisenet_revision\\cwgan_lpd_training.py",
       "original_sha256": "6fe608dcdfb8edd9727d58366da495c3c20d46592f46c913e89abd34cb02174c",
-      "public_sha256": "76bbfd83071608b22fcadba60c007182988ce0c4f587e5e119b26ecb9ceeef38",
+      "public_sha256": "1a38a0e9c185d1a7b228956afb632a93d591734d08b7be59ff73869b28fb8537",
       "algorithm_changed": false,
-      "portability_changes": "Describe the training stages and separate checkpoint and training operations."
+      "portability_changes": "Describe the training stages and separate checkpoint and training operations. Load tensor checkpoints with weights_only=True. Verify checkpoint names and hashes without absolute paths."
     },
     {
       "path": "noisenet_revision\\gan_af_mathworks.py",
@@ -81,9 +81,9 @@
   "entrypoints": [
     {
       "path": "scripts\\baselines\\train_mimo_gan2023.py",
-      "changes": "Resolve imports and defaults from the repository root.",
+      "changes": "Resolve imports and defaults from the repository root. Select continuation only for the resume command.",
       "original_sha256": "94a84ed3c8d822a4005dc14864337e5643d182830f2146e6bbe36fca99344e98",
-      "public_sha256": "07820f5effb954c73198821547e793bc20aa559bf9b6f1a47e89b74ace3fa3e0"
+      "public_sha256": "d855dc3d505ba1528055a0915420f41b1c6b8b4f361bb4de34bd91dd23f57087"
     },
     {
       "path": "scripts\\baselines\\train_cwgan_lpd2024.py",
@@ -93,21 +93,21 @@
     },
     {
       "path": "scripts\\baselines\\train_gan_af_mathworks.py",
-      "changes": "Resolve imports and defaults from the repository root. Expand compound statements for readability.",
+      "changes": "Resolve imports and defaults from the repository root. Expand compound statements for readability. Use portable source and checkpoint identifiers.",
       "original_sha256": "32e8a7eb3faeff328d825dbf27c19785447195dcaef9194a53c6e29254007a9c",
-      "public_sha256": "376b9c156805878c35d81e5ceb33a6a4a06f8976f129d9d7ed4c688301cb1367"
+      "public_sha256": "8ce4f687cd2bb25fc2e66e31491462b54fcf5840fca474b5064d9108408996f4"
     },
     {
       "path": "scripts\\baselines\\train_afl_noise_legacy.py",
-      "changes": "Resolve imports and defaults from the repository root. Record the public implementation and training configuration as sources.",
+      "changes": "Resolve imports and defaults from the repository root. Record the public implementation and training configuration as sources. Use restricted checkpoint loading and portable source and checkpoint identifiers.",
       "original_sha256": "d149df5fee478e5423e27973cd4bdc1395cdcf98cd0ce9de5546549dae990763",
-      "public_sha256": "8289be8bac43d062b5d7b12a9ff480cdd035b292e8fd70c9882fdf8c62b8fc23"
+      "public_sha256": "2524aabe86643e46e5bcf34a5b15dba97d89183e0b4d2d74202c0bb2f6b3043f"
     },
     {
       "path": "scripts\\baselines\\train_sinr_cm2023.py",
-      "changes": "Resolve imports and defaults from the repository root. Expand compound statements for readability.",
+      "changes": "Resolve imports and defaults from the repository root. Expand compound statements for readability. Require explicit continuation and use portable file identifiers.",
       "original_sha256": "0a2353407af125a2d1cc9399aee371b89229a27c804765545cd0ab90daf79fe8",
-      "public_sha256": "17cf99e47d381b3b814af23faca2cdd4134e38dd4664ec00f4b6136e793d4af7"
+      "public_sha256": "102ea62a0e8d3693967d1d3d37e107a77d829fff34f6614c58df542bcfd55048"
     }
   ],
   "configs": [

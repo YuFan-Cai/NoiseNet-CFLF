@@ -225,7 +225,7 @@ def test_suite_does_not_trust_an_unfingerprinted_evaluation_file(tmp_path, monke
     plan.write_text(json.dumps({"runs": [config]}))
     (run_dir / "evaluation.json").write_text(json.dumps({"aggregate_focusing_error": -123}))
     monkeypatch.setattr(cli, "train", lambda *args, **kwargs: {"elapsed_seconds": 0.0})
-    monkeypatch.setattr(sys, "argv", ["noisenet", "suite", str(plan), str(output),
+    monkeypatch.setattr(sys, "argv", ["noisenet", "suite", str(plan), str(output), "--resume",
                                       "--no-robustness", "--pairs", "1", "--max-diversity-pairs", "1"])
     cli.main()
     summary = json.loads((output / "summary.json").read_text())
@@ -250,7 +250,7 @@ def test_suite_default_evaluates_every_direct_bank_member(tmp_path, monkeypatch)
     plan = tmp_path / "plan.json"
     plan.write_text(json.dumps({"runs": [config]}))
     monkeypatch.setattr(cli, "train", lambda *args, **kwargs: {"elapsed_seconds": 0.0})
-    monkeypatch.setattr(sys, "argv", ["noisenet", "suite", str(plan), str(output), "--no-robustness"])
+    monkeypatch.setattr(sys, "argv", ["noisenet", "suite", str(plan), str(output), "--resume", "--no-robustness"])
     cli.main()
     result = json.loads((run_dir / "evaluation.json").read_text())
     assert result["representative_pairs"] == 26
