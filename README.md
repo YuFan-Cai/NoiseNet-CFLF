@@ -124,3 +124,7 @@ The authors' code is available under the [MIT License](LICENSE). Figures 1–3 a
 These terms apply only to the five `.pt` files listed under [Pretrained models](#pretrained-models) and identified in the [weight manifest](pretrained/manifest.json).
 
 You may use these weights **only for non-commercial academic research**, including reproducing the paper's experiments, evaluating the models and fine-tuning them for research. Obtain separate permission from the rights holders for any commercial use or for redistribution of the files outside GitHub. This notice preserves any rights previously granted.
+
+---
+
+*Codex (GPT-6) assisted with optimizing, maintaining and verifying the original code in this repository.*
